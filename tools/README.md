@@ -32,7 +32,7 @@ this model.
 | `ELEVATION_MAX` | 10° | vertical angle between ring B and the canoes' top line (the superelevation) | FM 44-18-1: built-in superelevation |
 | `ELEVATION_GAP` | 1° | margin to the image edge when the vertical FOV is too small | own margin |
 | `LEAD_MAX` | 10° | largest canoe offset from the center, to each side | assumption, not in the manual |
-| `CANOE_DIAMETER` | 1° | diameter of the half-circles C and E; also sets how far from the screen edge the canoe center stays (half of it). It should not exceed the angle in which the seeker can acquire the target | own choice; the seeker angle is not in the manual |
+| `CANOE_DIAMETER` | 0.5° | diameter of the half-circles C and E; also sets how far from the screen edge the canoe center stays (half of it). It should not exceed the angle in which the seeker can acquire the target | own choice; the seeker angle is not in the manual |
 | `LEAD_TIME_S` | 1 s | lead time `t`: the time over which the target displacement is counted, i.e. the lead is the angle the target moves through as seen from the shooter in `t` seconds | assumption, not in the manual |
 
 ## Library
@@ -83,15 +83,15 @@ $ ./stinger_lead 640 512 2.13 2.13 600 1500
 hfov      0.136320 rad    7.8106 deg
 vfov      0.109056 rad    6.2484 deg
 elevation 0.091603 rad    5.2484 deg
-lead      0.059433 rad    3.4053 deg
-qmax      0.623450 rad   35.7211 deg
+lead      0.063797 rad    3.6553 deg
+qmax      0.674911 rad   38.6695 deg
 
-distance 1500 m, vmax at q = 90 deg: 321.3 km/h
+distance 1500 m, vmax at q = 90 deg: 345.0 km/h
 speed km/h | qmax                    
-      1000 | 0.385956 rad  22.114 deg
-       800 | 0.471975 rad  27.042 deg
-       600 | 0.623450 rad  35.721 deg
-       400 | 0.989865 rad  56.715 deg
+      1000 | 0.415256 rad  23.792 deg
+       800 | 0.508661 rad  29.144 deg
+       600 | 0.674911 rad  38.670 deg
+       400 | 1.100382 rad  63.047 deg
 ```
 
 After the result for the given speed the executable prints a table of

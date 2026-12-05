@@ -1,5 +1,5 @@
 /*
- * stinger_lead.h - lead calculator for templates/stinger-psr-lead.lua
+ * stinger_lead.h - lead calculator for the Stinger PSR reticle
  *
  * All angles are in radians, all values are 32-bit float.
  */
@@ -40,6 +40,27 @@ typedef struct {
 stinger_lead_t stinger_lead_calc(float width_px, float height_px,
                                  float click_x, float click_y,
                                  float speed_kmh, float dist_m);
+
+/*
+ * Maximum speed (km/h) of a target on the crossing course (q = 90 degrees)
+ * whose full lead still fits into the screen, for the given distance.
+ * For any target slower than this, qmax is 90 degrees.
+ *
+ * Non-positive arguments give 0.
+ */
+float stinger_lead_vmax(float width_px, float click_x, float dist_m);
+
+/*
+ * Curve of the reticle angles over the speeds: for each of the n speeds
+ * (km/h) fills out[i] the same way as stinger_lead_calc() does. For the
+ * target speed above stinger_lead_vmax() qmax is the course angle at which
+ * the canoes reach the screen edge.
+ *
+ * speeds_kmh and out must have n elements.
+ */
+void stinger_lead_curve(float width_px, float height_px,
+                        float click_x, float click_y, float dist_m,
+                        const float *speeds_kmh, stinger_lead_t *out, int n);
 
 #ifdef __cplusplus
 }

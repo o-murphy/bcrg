@@ -1,6 +1,6 @@
 # stinger_lead
 
-Невеликий калькулятор на C для [`templates/stinger-psr-lead.lua`](../templates/stinger-psr-lead.lua).
+Невеликий калькулятор на C для прицільної сітки Stinger PSR.
 За розміром сенсора, значеннями кліків, швидкістю та відстанню до цілі повертає
 кути прицільної сітки. Усі кути в радіанах, усі значення 32-бітні `float`.
 
@@ -20,18 +20,15 @@
 - `lead = min(10°, FOV_x / 2 - радіус каное, atan(V * t / D))`.
 - `qmax = asin(D * tan(lead) / (V * t))`, або 90°, якщо аргумент >= 1.
 
-Константи такі самі, як у Lua-шаблоні. Формула поправки та її опорні значення
-взяті з неперевіреного джерела.
+Формула поправки та її опорні значення взяті з неперевіреного джерела.
 
-| C | Lua | Значення |
-| --- | --- | --- |
-| `ELEVATION_MAX` | `ELEVATION_DEG` | 10° |
-| `ELEVATION_GAP` | `ELEVATION_GAP_DEG` | 1° |
-| `LEAD_MAX` | `LEAD_MAX_DEG` | 10° |
-| `CANOE_DIAMETER` | `C_DIAMETER_DEG` | 1° |
-| `LEAD_TIME_S` | `LEAD_TIME_S` | 1 с |
-
-Якщо змінюєте одну з них, змініть її в обох місцях.
+| Константа | Значення |
+| --- | --- |
+| `ELEVATION_MAX` | 10° |
+| `ELEVATION_GAP` | 1° |
+| `LEAD_MAX` | 10° |
+| `CANOE_DIAMETER` | 1° |
+| `LEAD_TIME_S` | 1 с |
 
 ## Бібліотека
 
@@ -47,24 +44,52 @@ stinger_lead_t r = stinger_lead_calc(width_px, height_px,
 Нульові або від'ємні аргументи дають результат з самих нулів. Обʼєктний файл
 збирається командою `cc -O2 -c stinger_lead.c` (лінкується з `libm`).
 
+У тому самому хедері є крива за швидкостями та обмеження за швидкістю:
+
+```c
+/* максимальна швидкість (км/год) при q = 90°, повна поправка якої вміщується в екран */
+float vmax = stinger_lead_vmax(width_px, click_x, dist_m);
+
+/* той самий результат, що й stinger_lead_calc(), для кожної з n швидкостей */
+stinger_lead_curve(width_px, height_px, click_x, click_y, dist_m,
+                   speeds_kmh, out, n);
+```
+
+Для цілі швидшої за `vmax` пара (`speed`, `qmax`) лежить на кривій
+`speed * sin(qmax) = vmax` (при q = 90° `speed = vmax`).
+
 ## Виконуваний файл
 
 `main()` компілюється лише з прапорцем `-DSTINGER_LEAD_MAIN`:
 
 ```
 cc -O2 -DSTINGER_LEAD_MAIN -o stinger_lead stinger_lead.c -lm
-./stinger_lead <width_px> <height_px> <click_x> <click_y> <speed_kmh> <dist_m>
+./stinger_lead <width_px> <height_px> <click_x> <click_y> <speed_kmh> <dist_m> [table_speed_kmh ...]
 ```
 
-Приклад: 720x540, кліки 2.13 / 2.13, 600 км/год, 1420 м:
+Приклад: 640x512, кліки 2.13 / 2.13, 600 км/год, 1500 м:
 
 ```
-$ ./stinger_lead 720 540 2.13 2.13 600 1420
-elevation 0.097567 rad    5.5902 deg
-lead      0.067953 rad    3.8934 deg
-qmax      0.618551 rad   35.4404 deg
+$ ./stinger_lead 640 512 2.13 2.13 600 1500
+hfov      0.136320 rad    7.8106 deg
+vfov      0.109056 rad    6.2484 deg
+elevation 0.091603 rad    5.2484 deg
+lead      0.059433 rad    3.4053 deg
+qmax      0.565136 rad   32.3799 deg
+
+distance 1500 m, vmax at q = 90 deg: 321.3 km/h
+speed km/h | qmax                    
+      1000 | 0.327122 rad  18.743 deg
+       800 | 0.413316 rad  23.681 deg
+       600 | 0.565136 rad  32.380 deg
+       400 | 0.932809 rad  53.446 deg
 ```
 
+Після результату для заданої швидкості виконуваний файл друкує таблицю
+`qmax` для 1000, 800, 600 і 400 км/год на тій самій дистанції, а також `vmax`.
+Інші швидкості для таблиці можна дописати після дистанції:
+`./stinger_lead 640 512 2.13 2.13 600 1500 900 700 500` (до 32).
+Для швидкостей нижче `vmax` поправка менша за обмеження екрана, а `qmax` дорівнює 90°.
 Виконуваний файл друкує кожне значення в радіанах і градусах, а бібліотека
 повертає лише радіани.
 

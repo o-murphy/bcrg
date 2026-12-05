@@ -204,9 +204,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     end
 
     -- Qmax 1-second drift limit circle / side arcs centered at (0, 0)
-    if QMAX_CIRCLE and lead > 0 then
-        local rx = _xd(lead)
-        local ry = _yd(lead)
+    -- Radius = the largest lead the screen allows (HFOV/2 minus canoe radius,
+    -- at most LEAD_MAX_DEG). It does not depend on the target speed or distance.
+    local circle_deg = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    if QMAX_CIRCLE and circle_deg > 0 then
+        local rx = _xd(circle_deg)
+        local ry = _yd(circle_deg)
         local max_y = math.floor(height / 2) - 2
         if true then  -- full circle, even beyond the frame
             -- arc() cannot take 0..360 (360 wraps to 0), so draw two halves

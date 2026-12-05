@@ -202,7 +202,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Centers of the half-circles C and E: at the lead angle, below the center
     local canoe_cx = _xd(lead)
-    local canoe_cy = _yd(elevation / 2)
+    -- Canoes are raised by half their diameter
+    local canoe_cy = _yd(elevation / 2 - C_DIAMETER_DEG / 2)
 
     -- The top line of the bricks passes through the arc centers
     local brick_y = canoe_cy

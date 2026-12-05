@@ -49,7 +49,8 @@ local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each sid
 
 -- Elements, degrees
 local B_DIAMETER_DEG = 0.5      -- ring B (focusing ring)
-local C_DIAMETER_DEG = 5.2      -- half-circles C and E (canoes)
+local C_DIAMETER_DEG = 0.5      -- half-circles C and E (canoes)
+local C_RAISE_DEG = 2.6         -- how far the canoes are raised above their base
 local D_WIDTH_DEG = 5.2         -- notch D, between its vertical sides
 local OUTER_LINE_DEG = 1.6      -- length of the outer horizontal lines
 
@@ -202,8 +203,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Centers of the half-circles C and E: at the lead angle, below the center
     local canoe_cx = _xd(lead)
-    -- Canoes are raised by half their diameter
-    local canoe_cy = _yd(elevation / 2 - C_DIAMETER_DEG / 2)
+    -- Canoes are raised by C_RAISE_DEG
+    local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG)
 
     -- The top line of the bricks passes through the arc centers
     local brick_y = canoe_cy

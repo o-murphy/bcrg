@@ -50,7 +50,7 @@ local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each sid
 -- Elements, degrees
 local B_DIAMETER_DEG = 0.5      -- ring B (focusing ring)
 local C_DIAMETER_DEG = 0.5      -- half-circles C and E (canoes)
-local C_RAISE_DEG = 2.6         -- how far the canoes are raised above their base
+local C_RAISE_DEG = 0           -- how far the canoes are raised above their base
 local D_WIDTH_DEG = 5.2         -- notch D, between its vertical sides
 local OUTER_LINE_DEG = 1.6      -- length of the outer horizontal lines
 

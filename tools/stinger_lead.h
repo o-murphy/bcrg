@@ -13,18 +13,27 @@ extern "C" {
 
 typedef struct {
     /* Vertical angle between the center of B and the canoes' top line.
-     * Always 10 degrees, unless the vertical FOV is too small: then the
-     * reticle is squeezed to vertical FOV minus 1 degree. */
+     * 10 degrees, squeezed to vertical FOV minus 1 degree if the FOV is small.
+     * Ring B is elevation/2 above the center. */
     float elevation;
 
-    /* Horizontal lead: the canoe offset from the center, at most 10 degrees
-     * to each side. If the screen does not allow it, the largest lead that
-     * still fits into the field of view. */
+    /* Radius of the large circle = the largest lead the screen allows:
+     * min(10, HFOV/2 - canoe radius). Does not depend on speed or distance. */
+    float circle;
+
+    /* Canoe offset from the center, to each side: the same as circle. */
+    float canoe;
+
+    /* Target lead for the crossing course (q = 90): atan(V * t / D). */
     float lead;
 
-    /* Maximum course angle (aspect), at most 90 degrees, at which the lead
-     * above is reached: for the courses up to qmax the lead fits the screen. */
+    /* Course angle (deg) up to which the lead fits into the circle: the
+     * course at which the lead reaches the circle radius. 0 if no circle. */
     float qmax;
+
+    /* 1 if the target lead fits into the circle (reachable on the crossing
+     * course), 0 otherwise. */
+    int reachable;
 } stinger_lead_t;
 
 /*
@@ -57,8 +66,9 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
 
 /*
  * Maximum speed (km/h) of a target on the crossing course (q = 90 degrees)
- * whose full lead still fits into the screen, for the given distance.
- * For any target slower than this, qmax is 90 degrees.
+ * whose lead still fits into the circle, for the given distance:
+ * V = 3.6 * D * tan(circle) / t. Faster targets are not reachable on the
+ * crossing course.
  *
  * Non-positive arguments give 0.
  */
@@ -66,9 +76,8 @@ float stinger_lead_vmax(float width_px, float click_x, float dist_m);
 
 /*
  * Curve of the reticle angles over the speeds: for each of the n speeds
- * (km/h) fills out[i] the same way as stinger_lead_calc() does. For the
- * target speed above stinger_lead_vmax() qmax is the course angle at which
- * the canoes reach the screen edge.
+ * (km/h) fills out[i] the same way as stinger_lead_calc() does. The circle
+ * and the canoes do not depend on the speed; lead and qmax do.
  *
  * speeds_kmh and out must have n elements.
  */

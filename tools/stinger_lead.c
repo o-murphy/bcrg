@@ -2,7 +2,7 @@
  * stinger_lead.c - lead calculator for the Stinger PSR reticle
  *
  * Implementation of stinger_lead.h. The formulas are the same as in
- * templates/stinger-psr-lead.lua (keep the two in sync).
+ * templates/stinger-psr-lead-qmax.lua (keep the two in sync).
  *
  * Build the object:      cc -O2 -std=c99 -c stinger_lead.c   (links with -lm)
  * Build the executable:  cc -O2 -std=c99 -DSTINGER_LEAD_MAIN -o stinger_lead stinger_lead.c -lm
@@ -31,17 +31,17 @@ static double clamp_nonneg(double v)
     return v > 0.0 ? v : 0.0;
 }
 
-/* Lead limited by the screen: at most LEAD_MAX_DEG, and the canoe center
- * stays inside the half FOV minus the canoe radius. */
-static double lead_screen_rad(double hfov_rad)
+/* Circle radius = the canoe offset: the largest lead the screen allows,
+ * at most LEAD_MAX_DEG. Depends only on the field of view and the canoes. */
+static double circle_rad(double hfov_rad)
 {
     double radius = CANOE_DIAMETER_DEG * DEG_TO_RAD / 2.0;
-    double lead = hfov_rad / 2.0 - radius;
     double lim = LEAD_MAX_DEG * DEG_TO_RAD;
-    if (lead > lim) {
-        lead = lim;
+    double c = hfov_rad / 2.0 - radius;
+    if (c > lim) {
+        c = lim;
     }
-    return clamp_nonneg(lead);
+    return clamp_nonneg(c);
 }
 
 float stinger_lead_angle(float speed_kmh, float dist_m, float course_rad)
@@ -58,7 +58,7 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
                                  float click_x, float click_y,
                                  float speed_kmh, float dist_m)
 {
-    stinger_lead_t r = {0.0f, 0.0f, 0.0f};
+    stinger_lead_t r = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
 
     if (width_px <= 0.0f || height_px <= 0.0f || click_x <= 0.0f ||
         click_y <= 0.0f || speed_kmh <= 0.0f || dist_m <= 0.0f) {
@@ -76,28 +76,33 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
     }
     elev = clamp_nonneg(elev);
 
-    /* Lead: the screen limit, or the lead for the crossing course, whichever
-     * is smaller */
-    double s = (double)speed_kmh / 3.6 * LEAD_TIME_S;
-    double alpha_cross = atan2(s, (double)dist_m);   /* q = 90 deg */
-    double lead = lead_screen_rad(hfov);
-    if (alpha_cross < lead) {
-        lead = alpha_cross;
-    }
+    /* Circle and canoes: the screen limit, independent of speed and distance */
+    double circle = circle_rad(hfov);
 
-    /* Course angle at which this lead is reached: sin(q - lead) = D sin(lead) / (V t) */
+    /* Target lead on the crossing course: atan(V t / D) */
+    double s = (double)speed_kmh / 3.6 * LEAD_TIME_S;
+    double lead = atan2(s, (double)dist_m);
+
+    /* Course angle at which the lead reaches the circle: sin(q - L) = D sin(L) / (V t) */
     double qmax = PI_D / 2.0;
-    double k = (double)dist_m * sin(lead) / s;
-    if (k < 1.0) {
-        qmax = lead + asin(k);
-        if (qmax > PI_D / 2.0) {
-            qmax = PI_D / 2.0;
+    if (circle <= 0.0) {
+        qmax = 0.0;
+    } else {
+        double k = (double)dist_m * sin(circle) / s;
+        if (k < 1.0) {
+            qmax = circle + asin(k);
+            if (qmax > PI_D / 2.0) {
+                qmax = PI_D / 2.0;
+            }
         }
     }
 
     r.elevation = (float)elev;
+    r.circle = (float)circle;
+    r.canoe = (float)circle;
     r.lead = (float)lead;
     r.qmax = (float)qmax;
+    r.reachable = lead <= circle ? 1 : 0;
     return r;
 }
 
@@ -107,9 +112,9 @@ float stinger_lead_vmax(float width_px, float click_x, float dist_m)
         return 0.0f;
     }
     double hfov = (double)width_px * click_x * CLICK_TO_RAD;
-    double lead = lead_screen_rad(hfov);
-    /* At q = 90 the lead is atan(V t / D); the full lead fits while V t <= D tan(lead) */
-    return (float)((double)dist_m * tan(lead) / LEAD_TIME_S * 3.6);
+    double circle = circle_rad(hfov);
+    /* Largest speed whose crossing lead still fits into the circle */
+    return (float)((double)dist_m * tan(circle) / LEAD_TIME_S * 3.6);
 }
 
 void stinger_lead_curve(float width_px, float height_px,
@@ -152,8 +157,12 @@ int main(int argc, char **argv)
     print_angle("hfov", hfov);
     print_angle("vfov", vfov);
     print_angle("elevation", r.elevation);
+    print_angle("circle", r.circle);
+    print_angle("canoe", r.canoe);
     print_angle("lead", r.lead);
     print_angle("qmax", r.qmax);
+    printf("reachable %s (lead %s circle)\n",
+           r.reachable ? "yes" : "no", r.reachable ? "fits in" : "exceeds");
 
     printf("\ndistance %.0f m, vmax at q = 90 deg: %.1f km/h\n",
            (double)dist, (double)stinger_lead_vmax(w, cx, dist));
@@ -187,9 +196,10 @@ int main(int argc, char **argv)
     }
     stinger_lead_curve(w, h, cx, cy, dist, speeds, out, n);
 
-    printf("speed km/h | qmax\n");
+    printf("speed km/h | lead deg  | qmax\n");
     for (int i = 0; i < n; i++) {
-        printf("%10.0f | %.6f rad %7.3f deg\n", (double)speeds[i],
+        printf("%10.0f | %9.4f | %.6f rad %7.3f deg\n", (double)speeds[i],
+               (double)(stinger_lead_calc(w, h, cx, cy, speeds[i], dist).lead / DEG_TO_RAD),
                (double)out[i].qmax, (double)(out[i].qmax / DEG_TO_RAD));
     }
 

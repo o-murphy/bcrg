@@ -46,6 +46,9 @@ stinger_lead_t r = stinger_lead_calc(width_px, height_px,
 /* r.elevation, r.lead, r.qmax */
 ```
 
+> The implementation `stinger_lead.c` is not in the repository yet, only the header
+> `stinger_lead.h`. The build commands below need that file.
+
 Non-positive arguments give an all-zero result. Build the object with
 `cc -O2 -c stinger_lead.c` (links against `libm`).
 

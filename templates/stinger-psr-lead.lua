@@ -2,7 +2,7 @@
 --
 -- The field of view is derived from the click values (cm@100m per pixel) and
 -- the canvas size. The angles below are calculated exactly as in
--- tools/stinger_lead.c (keep the two in sync):
+-- tools/stinger_lead.h (keep the two in sync):
 --
 --   elevation = min(10, vFOV - gap)
 --       vertical angle between the center of ring B and the top line of the

@@ -1,0 +1,242 @@
+-- Stinger PSR reticle with lead canoes.
+--
+-- The field of view is derived from the click values (cm@100m per pixel) and
+-- the canvas size. The angles below are calculated exactly as in
+-- tools/stinger_lead.c (keep the two in sync):
+--
+--   elevation = min(10, vFOV - gap)
+--       vertical angle between the center of ring B and the top line of the
+--       canoes; B is elevation/2 above the center, the canoes elevation/2 below
+--   lead = min(10, hFOV/2 - canoe radius, atan(V * t / D))
+--       canoe offset from the center, to each side; at most 10 degrees, or the
+--       largest one that fits into the screen
+--   q_max = asin(D * tan(lead) / (V * t))
+--       course angle (aspect) at which this lead is reached, labelled on the
+--       canoes (the lead for course q is alpha = atan(V * t * sin(q) / D))
+--
+-- The lead formula and its reference values come from an unverified source.
+--
+-- Parameters can be changed below or passed through the `adjustment` table:
+--   adjustment.distance (m), adjustment.speed (km/h)
+
+-- Load the framebuffer module
+require("reticledraw")
+
+local BLACK = 0
+local WHITE = 1
+
+local CENTER_SMALL_CROSS = true
+local BIAS_ARROWS = true
+local ANGLE_LABELS = true
+local INFO_TEXT = true
+
+-- Click values are in cm@100m, 1 degree = 174.533 cm@100m
+local CM100_PER_DEG = 174.533
+
+-- Target parameters (defaults)
+local DISTANCE_M = 1420         -- distance to the target, m
+local SPEED_KMH = 950           -- target speed, km/h
+local LEAD_TIME_S = 1.0         -- lead time, s
+
+-- Reticle angles, degrees
+local ELEVATION_DEG = 10        -- vertical angle between B and the canoes' top line
+local ELEVATION_GAP_DEG = 1     -- margin when the vertical FOV is too small
+local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each side
+
+-- Elements, degrees
+local B_DIAMETER_DEG = 1        -- ring B (focusing ring)
+local C_DIAMETER_DEG = 1        -- half-circles C and E (canoes)
+local D_WIDTH_DEG = 1           -- notch D, between its vertical sides
+local OUTER_LINE_DEG = 1.6      -- length of the outer horizontal lines
+
+local function round(v)
+    if v < 0 then
+        return math.floor(v)
+    elseif v > 0 then
+        return math.ceil(v)
+    else
+        return 0
+    end
+end
+
+-- Round to the nearest integer (round() above rounds away from zero)
+local function nearest(v)
+    return math.floor(v + 0.5)
+end
+
+
+local function arrow(fb, x, y, angle_deg, size, wing_angle_deg, color)
+    -- 0 degrees is "up"
+    local angle_rad = math.rad(angle_deg - 90)
+    local wing_rad = math.rad(wing_angle_deg)
+
+    local base_angle = angle_rad + math.pi
+
+    local x1 = x + size * math.cos(base_angle - wing_rad)
+    local y1 = y + size * math.sin(base_angle - wing_rad)
+
+    local x2 = x + size * math.cos(base_angle + wing_rad)
+    local y2 = y + size * math.sin(base_angle + wing_rad)
+
+    fb:line(nearest(x), nearest(y), nearest(x1), nearest(y1), color)
+    fb:line(nearest(x), nearest(y), nearest(x2), nearest(y2), color)
+end
+
+
+-- Lead angle in degrees for the course angle (aspect)
+local function lead_angle_deg(dist_m, speed_kmh, course_deg, t_s)
+    local v = speed_kmh / 3.6
+    local s = v * t_s * math.sin(math.rad(course_deg))
+    return math.deg(math.atan(s / dist_m))
+end
+
+-- Course angle (deg) at which the given lead is reached (90 at most)
+local function course_for_lead_deg(dist_m, speed_kmh, t_s, lead_deg)
+    local v = speed_kmh / 3.6
+    local k = dist_m * math.tan(math.rad(lead_deg)) / (v * t_s)
+    if k >= 1 then
+        return 90
+    end
+    return math.deg(math.asin(k))
+end
+
+
+function make_reticle(width, height, click_x, click_y, zoom, adjustment)
+
+    local fb = make_canvas(width, height, 1)
+    fb:fill(WHITE)
+
+    local ax = click_x / zoom
+    local ay = click_y / zoom
+
+    local function _x(v)
+        return round(v / ax)
+    end
+    local function _y(v)
+        return round(v / ay)
+    end
+    local function _xd(deg) return _x(deg * CM100_PER_DEG) end
+    local function _yd(deg) return _y(deg * CM100_PER_DEG) end
+
+    local function c_h_line(x0, x1, y)
+        fb:c_line(x0, y, x1, y, BLACK)
+    end
+
+    local function c_v_line(y1, y2, x)
+        fb:c_line(x, y1, x, y2, BLACK)
+    end
+
+    local function c_arrow(x, y, angle)
+        arrow(fb, -x+fb.cx, y+fb.cy, angle, 5, 45, BLACK)
+    end
+
+    local function fmt(v)
+        if v == math.floor(v) then
+            return string.format("%d", v)
+        end
+        return string.format("%.1f", v)
+    end
+
+    -- Field of view from the clicks, degrees
+    local fov_x = width * ax / CM100_PER_DEG
+    local fov_y = height * ay / CM100_PER_DEG
+
+    -- Target parameters
+    local dist = DISTANCE_M
+    local speed = SPEED_KMH
+    if type(adjustment) == "table" then
+        dist = adjustment.distance or dist
+        speed = adjustment.speed or speed
+    end
+
+    -- Elevation: always ELEVATION_DEG; if the vertical FOV is too small, the
+    -- reticle is squeezed to fit the image, leaving the gap at the edges
+    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - ELEVATION_GAP_DEG))
+
+    -- Lead: at most LEAD_MAX_DEG to each side; if the screen does not allow it,
+    -- the maximum lead that fits. The canoe center is at most half FOV minus its
+    -- radius, and the lead for the crossing course (q = 90) is the largest
+    -- possible one.
+    local lead = 0
+    local q_max = 0
+    if dist > 0 and speed > 0 then
+        local alpha_edge = math.max(0, fov_x / 2 - C_DIAMETER_DEG / 2)
+        local alpha_cross = lead_angle_deg(dist, speed, 90, LEAD_TIME_S)
+        lead = math.min(LEAD_MAX_DEG, alpha_edge, alpha_cross)
+        q_max = course_for_lead_deg(dist, speed, LEAD_TIME_S, lead)
+    end
+
+    -- Info: FOV and target parameters
+    if INFO_TEXT then
+        fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 10, 10, BLACK)
+        fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 10, 20, BLACK)
+        fb:text6(string.format("LEAD %.1f QMAX %d", lead, nearest(q_max)), 10, 30, BLACK)
+    end
+
+    -- Small Cross
+    if CENTER_SMALL_CROSS then
+        c_h_line(-2, 2, 0)
+        c_v_line(-2, 2, 0)
+    end
+
+    -- Ring B: above the center
+    local b_cy = -_yd(elevation / 2)
+    fb:c_arc(0, b_cy, _xd(B_DIAMETER_DEG / 2), _yd(B_DIAMETER_DEG / 2), -165, 165, BLACK)
+
+    local brick_offset = _xd(D_WIDTH_DEG / 2)
+    local outer_len = _xd(OUTER_LINE_DEG)
+
+    local canoe_rx = _xd(C_DIAMETER_DEG / 2)
+    local canoe_ry = _yd(C_DIAMETER_DEG / 2)
+
+    -- Centers of the half-circles C and E: at the lead angle, below the center
+    local canoe_cx = _xd(lead)
+    local canoe_cy = _yd(elevation / 2)
+
+    -- The top line of the bricks passes through the arc centers
+    local brick_y = canoe_cy
+
+    -- Horizontal top lines
+    -- Inner: from notch D to the arc (only if the canoe does not touch D)
+    if canoe_cx - canoe_rx > brick_offset then
+        c_h_line(brick_offset, canoe_cx-canoe_rx, brick_y)
+        c_h_line(-brick_offset, -(canoe_cx-canoe_rx), brick_y)
+    end
+    -- Outer: from the arc outwards
+    c_h_line(canoe_cx+canoe_rx, canoe_cx+canoe_rx+outer_len, brick_y)
+    c_h_line(-(canoe_cx+canoe_rx), -(canoe_cx+canoe_rx+outer_len), brick_y)
+
+    -- Vertical lines
+    c_v_line(brick_y, brick_y+canoe_ry, brick_offset)
+    c_v_line(brick_y, brick_y+canoe_ry, -brick_offset)
+
+    -- Horizontal bottom line
+    c_h_line(brick_offset, -brick_offset, brick_y+canoe_ry)
+
+    -- RIGHT ARC (use c_arc, coordinates relative to center)
+    fb:c_arc(canoe_cx, canoe_cy, canoe_rx, canoe_ry, 90, 270, BLACK)
+
+    -- LEFT ARC (use c_arc, coordinates are relative to center)
+    fb:c_arc(-canoe_cx, canoe_cy, canoe_rx, canoe_ry, 90, 270, BLACK)
+
+    -- Labels: B diameter and the course angle (aspect) of the lead
+    if ANGLE_LABELS then
+        fb:c_text6(fmt(B_DIAMETER_DEG), _xd(B_DIAMETER_DEG / 2) + 14, b_cy, BLACK)
+        local q_text = "Q" .. nearest(q_max)
+        fb:c_text6(q_text, -canoe_cx, canoe_cy - 8, BLACK)
+        fb:c_text6(q_text, canoe_cx, canoe_cy - 8, BLACK)
+    end
+
+    -- Bias
+    if BIAS_ARROWS then
+        local x1 = canoe_cx-8
+        local x2 = canoe_cx+8
+        local y = canoe_cy+canoe_ry//3
+        c_h_line(x1, x2, y)
+        c_h_line(-x1, -x2, y)
+        c_arrow(x1, y, 90)
+        c_arrow(-x1, y, -90)
+    end
+
+    return fb:to_bmp_1bit()
+end

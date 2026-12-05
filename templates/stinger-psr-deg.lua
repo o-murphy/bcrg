@@ -65,6 +65,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local fb = make_canvas(width, height, 1)
     fb:fill(WHITE)
 
+    fb:text6("FOV 17.5x13", 10, 10, BLACK)
+
     local ax = click_x / zoom
     local ay = click_y / zoom
     --print(ax, ay)  -- for debug only

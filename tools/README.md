@@ -15,20 +15,25 @@ the reticle angles. All angles are in radians, all values are 32-bit `float`.
 ## Model
 
 - FOV = `pixels * click * 1e-4` rad (click is in cm@100m per pixel, 1 cm@100m = 0.1 mrad).
-- Lead for the course angle `q`: `alpha = atan(V * t * sin(q) / D)`, with `t = 1 s`.
+- Lead for the course angle `q` (the angle between the target velocity and the line of sight: 90° is crossing, 0° moving away, 180° coming straight at the shooter): `alpha = atan2(V * t * sin(q), D + V * t * cos(q))`, with `t = 1 s`. The formula is exact: it takes the target motion along the line of sight into account too.
 - `elevation = min(10°, vFOV - 1°)`.
-- `lead = min(10°, FOV_x / 2 - canoe radius, atan(V * t / D))`.
-- `qmax = asin(D * tan(lead) / (V * t))`, or 90° if the argument is >= 1.
+- `lead = min(10°, FOV_x / 2 - canoe radius, alpha(90°))`, where `alpha(90°) = atan(V * t / D)` is the largest lead for the courses up to 90°.
+- `qmax = lead + asin(D * sin(lead) / (V * t))` (from the triangle: `sin(q - lead) = D * sin(lead) / (V * t)`), at most 90°. For the courses up to `qmax` the lead fits the screen.
 
-The lead formula and its reference values come from an unverified source.
+The lead formula is exact (checked against a numeric simulation). The only value
+confirmed by the manual (FM 44-18-1, "Superelevation and Lead") is the built-in
+10° superelevation. The manual gives no numeric lead angles or lead time: the
+operator just puts the target into the left, center or right lower reticle by the
+direction of its motion. So the lead time and the lead limit are assumptions of
+this model.
 
-| Constant | Value |
-| --- | --- |
-| `ELEVATION_MAX` | 10° |
-| `ELEVATION_GAP` | 1° |
-| `LEAD_MAX` | 10° |
-| `CANOE_DIAMETER` | 1° |
-| `LEAD_TIME_S` | 1 s |
+| Constant | Value | Meaning | Source |
+| --- | --- | --- | --- |
+| `ELEVATION_MAX` | 10° | vertical angle between ring B and the canoes' top line (the superelevation) | FM 44-18-1: built-in superelevation |
+| `ELEVATION_GAP` | 1° | margin to the image edge when the vertical FOV is too small | own margin |
+| `LEAD_MAX` | 10° | largest canoe offset from the center, to each side | assumption, not in the manual |
+| `CANOE_DIAMETER` | 1° | diameter of the half-circles C and E; also sets how far from the screen edge the canoe center stays (half of it). It should not exceed the angle in which the seeker can acquire the target | own choice; the seeker angle is not in the manual |
+| `LEAD_TIME_S` | 1 s | lead time `t`: the time over which the target displacement is counted, i.e. the lead is the angle the target moves through as seen from the shooter in `t` seconds | assumption, not in the manual |
 
 ## Library
 
@@ -44,9 +49,12 @@ stinger_lead_t r = stinger_lead_calc(width_px, height_px,
 Non-positive arguments give an all-zero result. Build the object with
 `cc -O2 -c stinger_lead.c` (links against `libm`).
 
-The same header provides the curve over the speeds and the speed limit:
+The same header provides the exact lead angle, the curve over the speeds and the speed limit:
 
 ```c
+/* lead angle (rad) for the course angle: atan2(V*t*sin(q), D + V*t*cos(q)) */
+float alpha = stinger_lead_angle(speed_kmh, dist_m, course_rad);
+
 /* maximum speed (km/h) at q = 90 deg whose full lead fits into the screen */
 float vmax = stinger_lead_vmax(width_px, click_x, dist_m);
 
@@ -56,7 +64,8 @@ stinger_lead_curve(width_px, height_px, click_x, click_y, dist_m,
 ```
 
 For a target faster than `vmax`, the pair (`speed`, `qmax`) lies on the curve
-`speed * sin(qmax) = vmax` (at q = 90°, `speed = vmax`).
+`speed * sin(qmax - lead) = D * sin(lead) / t`, where `lead` is the screen limit
+(at q = 90°, `speed = vmax`).
 
 ## Executable
 
@@ -75,14 +84,14 @@ hfov      0.136320 rad    7.8106 deg
 vfov      0.109056 rad    6.2484 deg
 elevation 0.091603 rad    5.2484 deg
 lead      0.059433 rad    3.4053 deg
-qmax      0.565136 rad   32.3799 deg
+qmax      0.623450 rad   35.7211 deg
 
 distance 1500 m, vmax at q = 90 deg: 321.3 km/h
 speed km/h | qmax                    
-      1000 | 0.327122 rad  18.743 deg
-       800 | 0.413316 rad  23.681 deg
-       600 | 0.565136 rad  32.380 deg
-       400 | 0.932809 rad  53.446 deg
+      1000 | 0.385956 rad  22.114 deg
+       800 | 0.471975 rad  27.042 deg
+       600 | 0.623450 rad  35.721 deg
+       400 | 0.989865 rad  56.715 deg
 ```
 
 After the result for the given speed the executable prints a table of

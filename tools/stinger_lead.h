@@ -22,10 +22,24 @@ typedef struct {
      * still fits into the field of view. */
     float lead;
 
-    /* Maximum course angle (aspect) for this click, at which the lead above
-     * is reached. */
+    /* Maximum course angle (aspect), at most 90 degrees, at which the lead
+     * above is reached: for the courses up to qmax the lead fits the screen. */
     float qmax;
 } stinger_lead_t;
+
+/*
+ * Lead angle (rad) for the course angle: the angle between the line of sight
+ * to the target now and after the lead time (1 s), as seen from the shooter.
+ *
+ * course_rad is the angle between the target velocity and the line of sight:
+ * 90 degrees is the crossing course, 0 is a target moving away, 180 degrees is
+ * a target coming straight at the shooter.
+ *
+ *   lead = atan2(V * t * sin(q), D + V * t * cos(q))
+ *
+ * Non-positive speed or distance give 0.
+ */
+float stinger_lead_angle(float speed_kmh, float dist_m, float course_rad);
 
 /*
  * Calculates the reticle angles.

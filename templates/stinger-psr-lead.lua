@@ -10,11 +10,15 @@
 --   lead = min(10, hFOV/2 - canoe radius, atan(V * t / D))
 --       canoe offset from the center, to each side; at most 10 degrees, or the
 --       largest one that fits into the screen
---   q_max = asin(D * tan(lead) / (V * t))
+--   q_max = lead + asin(D * sin(lead) / (V * t)), at most 90
 --       course angle (aspect) at which this lead is reached, labelled on the
---       canoes (the lead for course q is alpha = atan(V * t * sin(q) / D))
+--       canoes
 --
--- The lead formula and its reference values come from an unverified source.
+-- The lead for the course angle q is exact:
+--   alpha = atan2(V * t * sin(q), D + V * t * cos(q))
+-- (q is the angle between the target velocity and the line of sight; 90 is
+-- crossing). The lead time t = 1 s and the reference values are from an
+-- unverified source.
 --
 -- Parameters can be changed below or passed through the `adjustment` table:
 --   adjustment.distance (m), adjustment.speed (km/h)
@@ -83,21 +87,28 @@ local function arrow(fb, x, y, angle_deg, size, wing_angle_deg, color)
 end
 
 
--- Lead angle in degrees for the course angle (aspect)
+-- atan2(y, x): Lua 5.3+ has a two-argument math.atan, older versions math.atan2
+local atan2 = math.atan2 or math.atan
+
+-- Lead angle in degrees for the course angle (aspect): the angle between the
+-- line of sight to the target now and after t seconds. The course angle is the
+-- angle between the target velocity and the line of sight (90 = crossing,
+-- 0 = moving away, 180 = coming straight at the shooter).
 local function lead_angle_deg(dist_m, speed_kmh, course_deg, t_s)
-    local v = speed_kmh / 3.6
-    local s = v * t_s * math.sin(math.rad(course_deg))
-    return math.deg(math.atan(s / dist_m))
+    local s = speed_kmh / 3.6 * t_s
+    local q = math.rad(course_deg)
+    return math.deg(atan2(s * math.sin(q), dist_m + s * math.cos(q)))
 end
 
--- Course angle (deg) at which the given lead is reached (90 at most)
+-- Course angle (deg, 90 at most) at which the given lead is reached. From the
+-- triangle: sin(q - lead) = D * sin(lead) / (V * t).
 local function course_for_lead_deg(dist_m, speed_kmh, t_s, lead_deg)
-    local v = speed_kmh / 3.6
-    local k = dist_m * math.tan(math.rad(lead_deg)) / (v * t_s)
+    local s = speed_kmh / 3.6 * t_s
+    local k = dist_m * math.sin(math.rad(lead_deg)) / s
     if k >= 1 then
         return 90
     end
-    return math.deg(math.asin(k))
+    return math.min(90, lead_deg + math.deg(math.asin(k)))
 end
 
 

@@ -39,7 +39,7 @@ local CM100_PER_DEG = 174.533
 
 -- Target parameters (defaults)
 local DISTANCE_M = 1420         -- distance to the target, m
-local SPEED_KMH = 950           -- target speed, km/h
+local SPEED_KMH = 600           -- target speed, km/h
 local LEAD_TIME_S = 1.0         -- lead time, s
 
 -- Reticle angles, degrees

@@ -195,6 +195,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 10, 10, BLACK)
         fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 10, 20, BLACK)
         fb:text6(string.format("LEAD %.1f QMAX %d", lead, nearest(q_max)), 10, 30, BLACK)
+        -- Max speed on the crossing course for this distance: the circle radius
+        -- is the largest lead the screen allows, V = 3.6 * D * tan(R) / t
+        local circle_info = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+        local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S
+        fb:text6(string.format("CIRCLE %.2f DIST %dM", circle_info, dist), 10, 40, BLACK)
+        fb:text6(string.format("VMAX %d KM/H AT %dM", nearest(vmax_info), dist), 10, 50, BLACK)
     end
 
     -- Small Cross

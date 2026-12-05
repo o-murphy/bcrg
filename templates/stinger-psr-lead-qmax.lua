@@ -234,7 +234,9 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local canoe_ry = _yd(C_DIAMETER_DEG / 2)
 
     -- Centers of the half-circles C and E: at the lead angle, below the center
-    local canoe_cx = _xd(lead)
+    -- Canoes: at LEAD_MAX if the FOV allows it, otherwise touching the screen edges
+    local canoe_deg = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    local canoe_cx = _xd(canoe_deg)
     -- Canoes are raised by C_RAISE_DEG
     local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG)
 
@@ -267,9 +269,25 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Labels: B diameter and the course angle (aspect) of the lead
     if ANGLE_LABELS then
         fb:c_text6(fmt(B_DIAMETER_DEG), _xd(B_DIAMETER_DEG / 2) + 14, b_cy, BLACK)
-        local q_text = "Q" .. nearest(q_max)
+        local q_text = "Q" .. nearest(course_for_lead_deg(dist, speed, LEAD_TIME_S, canoe_deg))
         fb:c_text6(q_text, -canoe_cx, canoe_cy - 8, BLACK)
         fb:c_text6(q_text, canoe_cx, canoe_cy - 8, BLACK)
+    end
+
+    -- Target lead for the crossing course, shown separately from the canoes
+    if dist > 0 and speed > 0 then
+        local target = lead_angle_deg(dist, speed, 90, LEAD_TIME_S)
+        local tlabel = "L" .. string.format("%.1f", target)
+        if target <= canoe_deg then
+            local lx = _xd(target)
+            c_v_line(canoe_cy-8, canoe_cy+8, lx)
+            c_v_line(canoe_cy-8, canoe_cy+8, -lx)
+            fb:c_text6(tlabel, lx, canoe_cy+12, BLACK)
+            fb:c_text6(tlabel, -lx, canoe_cy+12, BLACK)
+        else
+            fb:c_text6(tlabel .. " OUT", canoe_cx, canoe_cy+12, BLACK)
+            fb:c_text6(tlabel .. " OUT", -canoe_cx, canoe_cy+12, BLACK)
+        end
     end
 
     -- Bias

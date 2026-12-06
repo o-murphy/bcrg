@@ -1,0 +1,75 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\setmainfont{DejaVu Serif}
+\begin{document}
+\section*{Область досяжності цілі}
+\textbf{Позначення.} $D$ --- похила дистанція до цілі (м), $V$ --- швидкість цілі (м/с), $t$ --- час випередження ($t=1$\,с, припущення моделі), $q$ --- кут між вектором швидкості цілі та лінією візування, $R$ --- радіус великого кола (L~MAX), $\varepsilon$ --- кут місця цілі.
+
+\subsection*{1. Поправка}
+За час $t$ ціль зміщується на $Vt$. У трикутнику «стрілець --- ціль зараз --- ціль через $t$» поправка $\alpha$ --- кут при стрільцеві:
+\begin{equation}
+  \alpha(V,q)=\operatorname{atan2}\!\bigl(Vt\sin q,\; D+Vt\cos q\bigr).
+\end{equation}
+На траверзі ($q=90^\circ$): $\alpha=\arctan\dfrac{Vt}{D}$.
+
+\subsection*{2. Радіус кола}
+Нехай $\theta_C$ і $\theta_E$ --- кутові координати центрів скоб C і E від центру екрана. Тоді
+\begin{equation}
+  R=\min\Bigl(10^\circ,\ \frac{\theta_E-\theta_C}{2}\Bigr),
+\end{equation}
+тобто $R$ залежить лише від поля зору.
+
+\subsection*{3. Умова досяжності}
+\begin{equation}
+  \text{ціль досяжна}\iff \alpha(V,q)\le R.
+\end{equation}
+
+\subsection*{4. Межа за швидкістю}
+За теоремою синусів $\dfrac{Vt}{\sin\alpha}=\dfrac{D}{\sin(q-\alpha)}$. Покладемо $\alpha=R$:
+\begin{equation}
+  \sin(q-R)=\frac{D\sin R}{Vt}.
+\end{equation}
+Найбільша швидкість для ракурсу $q$:
+\begin{equation}
+  V_{\max}(q)=
+  \begin{cases}
+    \dfrac{D\sin R}{t\,\sin(q-R)}, & q>R,\\[2mm]
+    \infty, & q\le R.
+  \end{cases}
+\end{equation}
+На траверзі:
+\begin{equation}
+  V_{\max}(90^\circ)=\frac{D\tan R}{t}.
+\end{equation}
+Область досяжності --- пари $(V,q)$ з $V\le V_{\max}(q)$.
+
+\subsection*{5. Сектор для заданої швидкості}
+Нехай $s=\dfrac{D\sin R}{Vt}$. Умова $\alpha\le R$ рівносильна $\sin(q-R)\le s$. Якщо $s\ge 1$, досяжні всі $q\in[0^\circ,180^\circ]$. Інакше досяжні два сектори:
+\begin{align}
+  q&\in\bigl[0,\ q_1\bigr], & q_1&=R+\arcsin s,\\
+  q&\in\bigl[q_2,\ 180^\circ\bigr], & q_2&=R+180^\circ-\arcsin s,
+\end{align}
+(другий сектор існує, якщо $q_2<180^\circ$).
+
+\subsection*{6. Максимальний ракурс}
+Для найшвидшої цілі $V^{\ast}_{\max}$ ($1000$\,км/год):
+\begin{equation}
+  q_{\max}=\min\Bigl(90^\circ,\ R+\arcsin\frac{D\sin R}{V^{\ast}_{\max}t}\Bigr),
+\end{equation}
+і $q_{\max}$ не залежить від швидкості конкретної цілі.
+
+\subsection*{7. Кут місця цілі}
+Для цілі, що летить горизонтально, кут на сітці $\psi$ --- горизонтальний ракурс. Кут до лінії візування в просторі:
+\begin{equation}
+  \cos q=\cos\psi\cdot\cos\varepsilon .
+\end{equation}
+Межу сектора за $\psi$ знаходимо зі зворотної формули $\cos\psi=\cos q/\cos\varepsilon$ (якщо $|\cos q|\le\cos\varepsilon$).
+
+\subsection*{8. Частка площі}
+На сітці радіус $\rho=V/V^{\ast}_{\max}$, кут $\psi\in[0,\pi]$. Нехай $\rho_b(\psi)=V_{\max}(q(\psi))/V^{\ast}_{\max}$. Частка кола, що відповідає досяжним парам:
+\begin{equation}
+  \eta=\frac{1}{\pi}\int_0^{\pi}\min\bigl(1,\rho_b(\psi)\bigr)^2\,d\psi .
+\end{equation}
+\end{document}

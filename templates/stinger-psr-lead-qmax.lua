@@ -50,10 +50,14 @@ local TARGET_VMAX_KMH = 1000 -- the fastest target, for QMAX
 local LEAD_TIME_S = 1.0 -- lead time, s
 
 -- Reticle angles, degrees
-local ELEVATION_DEG = 10 -- vertical angle between the center of B and the bottom of the brackets
+local ELEVATION_DEG = 10 -- vertical angle between the center of B and the top line of the brackets
 local ELEVATION_GAP_DEG = 0 -- margin when the vertical FOV is too small
+local VERT_SHIFT_DEG = 0.3 -- shift of the whole group (ring B and the brackets) down from the vertical center
 local LEAD_MAX_DEG = 10 -- max offset of the C and E brackets from the center
-local D_OFFSET_DEG = 0.6 -- shift of the center bracket D to the right, degrees (does not depend on hFOV)
+-- Shift of ring B and the center bracket D to the right of the screen center,
+-- degrees (does not depend on hFOV). Measured on the PAS-18 picture (0.61-0.69 deg);
+-- the mechanical sight has a larger offset (angles C-D 10.49 / D-E 8.42 give 1.035).
+local D_OFFSET_DEG = 0.6
 local MAX_LAYOUT_DEG = 20 -- the layout C..E spans the whole screen width, at most this angle
 
 -- Layout: proportions of the real reticle picture (652x434 px frame), taken as
@@ -61,14 +65,14 @@ local MAX_LAYOUT_DEG = 20 -- the layout C..E spans the whole screen width, at mo
 -- on top, three U brackets (C, D, E) at the bottom. Pixels of the picture:
 local REF_W, REF_H = 652, 434
 local REF_SPAN = 644 -- the row C..E in the picture: left edge of C to right edge of E
-local REF_B = { tick_dx = 95.75, tick_h = 29 } -- ring B (at x = 0) and the ticks at +-tick_dx
+local REF_B = { tick_dx = 95.75, tick_h = 29 } -- ring B (above D) and the ticks at +-tick_dx from it
 local B_DIAMETER_DEG = 0.5 -- ring B (focusing ring), degrees, not scaled
 
--- Sizes of the U brackets in ring B diameters (angles, not scaled with hFOV)
-local C_W_B = 2 -- C (left)
-local D_W_B = 1.5 -- D (center)
-local E_W_B = 1.2 -- E (right)
-local BRACKET_H_B = 1 -- the same depth for all three
+-- Sizes of the U brackets, degrees (measured on the PAS-18 picture at 20x12 degrees)
+local C_W_DEG = 1.72 -- C (left)
+local D_W_DEG = 1.38 -- D (center)
+local E_W_DEG = 1.23 -- E (right)
+local BRACKET_H_DEG = 0.83 -- the same depth for all three
 local B_GAP_CHORD_B = 0.2 -- chord of the gap in ring B (at the bottom), in B diameters
 local B_LABEL = true -- diameter of the top ring B next to it
 
@@ -196,20 +200,21 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Layout: the row C..E (from the left edge of C to the right edge of E)
     -- spans the whole screen width, but at most MAX_LAYOUT_DEG when hFOV is larger.
     local layout_deg = math.min(fov_x, MAX_LAYOUT_DEG)
-    local c_w = C_W_B * B_DIAMETER_DEG -- widths of the brackets, degrees
-    local d_w_deg = D_W_B * B_DIAMETER_DEG
-    local e_w = E_W_B * B_DIAMETER_DEG
+    local c_w = C_W_DEG -- widths of the brackets, degrees
+    local d_w_deg = D_W_DEG
+    local e_w = E_W_DEG
     -- Only the ticks beside ring B are scaled with the row: pixels per picture pixel
     local k = layout_deg / fov_x * width / REF_SPAN
 
-    -- Elevation: the distance between the center of ring B and the bottom of the
-    -- brackets. Always ELEVATION_DEG; if the vertical FOV is too small, the
-    -- reticle is squeezed to fit the image (ring B and the brackets' bottom touch
-    -- the edges), leaving the gap
-    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - B_DIAMETER_DEG / 2 - ELEVATION_GAP_DEG))
-    -- The ring (its top) and the brackets' bottom are centered vertically
-    local b_cy_deg = -(elevation + B_DIAMETER_DEG / 2) / 2 + B_DIAMETER_DEG / 2
-    local bottom_deg = b_cy_deg + elevation
+    -- Elevation: the distance between the center of ring B and the top line of the
+    -- brackets. Always ELEVATION_DEG; if the vertical FOV is too small, the reticle
+    -- is squeezed to fit the image (the top of ring B and the bottom of the brackets
+    -- touch the edges), leaving the gap
+    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - B_DIAMETER_DEG / 2 - BRACKET_H_DEG - ELEVATION_GAP_DEG))
+    -- The group (ring B top .. brackets bottom) is centered vertically, then shifted
+    local group_h = B_DIAMETER_DEG / 2 + elevation + BRACKET_H_DEG
+    local b_cy_deg = -group_h / 2 + B_DIAMETER_DEG / 2 + VERT_SHIFT_DEG
+    local bottom_deg = b_cy_deg + elevation + BRACKET_H_DEG
 
     -- R (L MAX): half of the angle between the centers of the C and E brackets, at
     -- most LEAD_MAX_DEG. It is the radius of the big circle, symmetric about the center
@@ -268,14 +273,14 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local function bracket(x0, x1, yb)
         x0 = math.max(x0, -(width // 2)) -- keep the edge lines on the canvas
         x1 = math.min(x1, width // 2 - 1)
-        local yt = yb - _yd(BRACKET_H_B * B_DIAMETER_DEG)
+        local yt = yb - _yd(BRACKET_H_DEG)
         yb = math.min(yb, height // 2 - 1)
         c_v_line(yt, yb, x0)
         c_v_line(yt, yb, x1)
         c_h_line(x0, x1, yb)
         return (x0 + x1) // 2, yt, yb
     end
-    -- The bottom of the brackets is the elevation below the center of B
+    -- The top line of the brackets is the elevation below the center of B
     local bottom_y = _yd(bottom_deg)
     -- C and E touch the edges of the row; D is shifted by a fixed angle
     local c_cx, c_top, c_bot = bracket(_xd(-layout_deg / 2), _xd(-layout_deg / 2 + c_w), bottom_y)
@@ -284,8 +289,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local e_cx, e_top = bracket(_xd(layout_deg / 2 - e_w), _xd(layout_deg / 2), bottom_y)
 
     -- Ring B (0.5 degrees) and two vertical ticks ("I O I")
-    local b_cx = 0
-    local b_cy = _yd(b_cy_deg) -- the elevation above the bottom of the brackets
+    local b_cx = _xd(D_OFFSET_DEG) -- B is above D, both shifted by D_OFFSET_DEG
+    local b_cy = _yd(b_cy_deg) -- the elevation above the top line of the brackets
     local b_rx, b_ry = _xd(B_DIAMETER_DEG / 2), _yd(B_DIAMETER_DEG / 2)
     -- The gap is at the bottom; its chord is B_GAP_CHORD_B diameters, so the half
     -- angle of the gap is asin(chord / diameter)
@@ -295,8 +300,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         fb:c_text6(fmt(B_DIAMETER_DEG), b_cx + b_rx + 16, b_cy, BLACK)
     end
     local tick_h = nearest(REF_B.tick_h * k / 2)
-    c_v_line(b_cy - tick_h, b_cy + tick_h, -nearest(REF_B.tick_dx * k))
-    c_v_line(b_cy - tick_h, b_cy + tick_h, nearest(REF_B.tick_dx * k))
+    c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx - nearest(REF_B.tick_dx * k))
+    c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx + nearest(REF_B.tick_dx * k))
 
     -- Labels: QMAX over the C and E brackets
     if ANGLE_LABELS then

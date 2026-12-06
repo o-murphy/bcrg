@@ -16,7 +16,7 @@ the reticle angles. All angles are in radians, all values are 32-bit `float`.
 
 - FOV = `pixels * click * 1e-4` rad (click is in cm@100m per pixel, 1 cm@100m = 0.1 mrad).
 - Lead for the course angle `q` (the angle between the target velocity and the line of sight: 90° is crossing, 0° moving away, 180° coming straight at the shooter): `alpha = atan2(V * t * sin(q), D + V * t * cos(q))`, with `t = 1 s`. The formula is exact: it takes the target motion along the line of sight into account too.
-- `elevation = min(10°, vFOV - 1°)`.
+- `elevation = min(10°, vFOV)`.
 - `lead = min(10°, FOV_x / 2 - canoe radius, alpha(90°))`, where `alpha(90°) = atan(V * t / D)` is the largest lead for the courses up to 90°.
 - `qmax = lead + asin(D * sin(lead) / (V * t))` (from the triangle: `sin(q - lead) = D * sin(lead) / (V * t)`), at most 90°. For the courses up to `qmax` the lead fits the screen.
 
@@ -30,7 +30,7 @@ this model.
 | Constant | Value | Meaning | Source |
 | --- | --- | --- | --- |
 | `ELEVATION_MAX` | 10° | vertical angle between ring B and the canoes' top line (the superelevation) | FM 44-18-1: built-in superelevation |
-| `ELEVATION_GAP` | 1° | margin to the image edge when the vertical FOV is too small | own margin |
+| `ELEVATION_GAP` | 0° | margin to the image edge when the vertical FOV is too small | own margin |
 | `LEAD_MAX` | 10° | largest canoe offset from the center, to each side | assumption, not in the manual |
 | `CANOE_DIAMETER` | 0.5° | diameter of the half-circles C and E; also sets how far from the screen edge the canoe center stays (half of it). It should not exceed the angle in which the seeker can acquire the target | own choice; the seeker angle is not in the manual |
 | `LEAD_TIME_S` | 1 s | lead time `t`: the time over which the target displacement is counted, i.e. the lead is the angle the target moves through as seen from the shooter in `t` seconds | assumption, not in the manual |

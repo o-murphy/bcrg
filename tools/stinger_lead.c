@@ -21,7 +21,7 @@
 #define CLICK_TO_RAD 1e-4
 
 #define ELEVATION_MAX_DEG  10.0   /* B to the canoes' top line */
-#define ELEVATION_GAP_DEG   1.0   /* margin when the vertical FOV is too small */
+#define ELEVATION_GAP_DEG   0.0   /* margin when the vertical FOV is too small */
 #define LEAD_MAX_DEG       10.0   /* largest canoe offset, to each side */
 #define CANOE_DIAMETER_DEG  0.5   /* canoes C and E */
 #define LEAD_TIME_S         1.0   /* lead time t */

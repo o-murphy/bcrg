@@ -49,7 +49,7 @@ local LEAD_TIME_S = 1.0         -- lead time, s
 
 -- Reticle angles, degrees
 local ELEVATION_DEG = 10        -- vertical angle between B and the canoes' top line
-local ELEVATION_GAP_DEG = 1     -- margin when the vertical FOV is too small
+local ELEVATION_GAP_DEG = 0     -- margin when the vertical FOV is too small
 local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each side
 
 -- Elements, degrees
@@ -129,6 +129,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     local fb = make_canvas(width, height, 1)
     fb:fill(WHITE)
+
+    if zoom > 1 then
+        fb:c_text6("OUT OF RANGE", 0, -10, BLACK)
+        fb:c_text6("PLEASE SWITCH TO X1", 0, 10, BLACK)
+        return fb:to_bmp_1bit()
+    end
 
     local ax = click_x / zoom
     local ay = click_y / zoom
@@ -230,7 +236,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     end
 
     -- Ring B: above the center
-    local b_cy = -_yd(elevation / 2)
+    local b_cy = -_yd(elevation / 2) + _yd(B_DIAMETER_DEG/2)
     fb:c_arc(0, b_cy, _xd(B_DIAMETER_DEG / 2), _yd(B_DIAMETER_DEG / 2), -165, 165, BLACK)
 
     local brick_offset = _xd(D_WIDTH_DEG / 2)
@@ -244,7 +250,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local canoe_deg = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
     local canoe_cx = _xd(canoe_deg)
     -- Canoes are raised by C_RAISE_DEG
-    local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG)
+    local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG) - _yd(B_DIAMETER_DEG/2)
 
     -- The top line of the bricks passes through the arc centers
     local brick_y = canoe_cy

@@ -46,6 +46,13 @@ local CM100_PER_DEG = 174.533
 -- Target parameters (defaults)
 local DISTANCE_M = 2000 -- distance to the target, m
 local SPEED_KMH = 600 -- target speed, km/h (only for the mark L)
+local SHOW_SPEED_RINGS = false -- dashed rings: lead of a target on the crossing course for each speed in RING_SPEEDS_KMH (uses DISTANCE_M)
+local RING_SPEEDS_KMH = { 200, 400, 600, 800, 1000 }
+local SHOW_COURSE_SCALES = false -- rulers under the horizontal axis: lead of each speed in RING_SPEEDS_KMH for the courses in SCALE_COURSES_DEG
+local SCALE_COURSES_DEG = { 90, 60, 30 }
+local SHOW_COURSE_SECTORS = true -- polar course grid: speed-course polar grid: rays by course q, rings by speed, dotted = unreachable
+local SECTOR_STEP_DEG = 30
+local VMAX_COURSES_DEG = { 60, 30 } -- courses q for the extra V lines in the info text
 local TARGET_VMAX_KMH = 1000 -- the fastest target, for QMAX
 local LEAD_TIME_S = 1.0 -- lead time, s
 
@@ -230,17 +237,27 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Info: FOV and target parameters
     if INFO_TEXT then
         fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 20, 20, BLACK)
-        if SHOW_SPEED then
-            fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, 60, BLACK)
-        else
-            fb:text6(string.format("AT %sM", fmt(dist)), 20, 60, BLACK)
-        end
         -- Max speed on the crossing course for this distance: the circle radius
         -- is R, V = 3.6 * D * tan(R) / t
         local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S
         fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK)
         fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK)
         fb:text6(string.format("V MAX %d KM/H", nearest(vmax_info)), 20, 50, BLACK)
+        -- The same for the other courses q: sin(q - R) = D * sin(R) / (V * t)
+        local row_y = 60
+        for _, q in ipairs(VMAX_COURSES_DEG) do
+            local v = "ANY"
+            if q > circle_info then
+                v = tostring(nearest(3.6 * dist * math.sin(math.rad(circle_info)) / math.sin(math.rad(q - circle_info)) / LEAD_TIME_S))
+            end
+            fb:text6(string.format("V Q%d %s", q, v), 20, row_y, BLACK)
+            row_y = row_y + 10
+        end
+        if SHOW_SPEED then
+            fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, row_y, BLACK)
+        else
+            fb:text6(string.format("AT %sM", fmt(dist)), 20, row_y, BLACK)
+        end
     end
 
     -- Small Cross
@@ -266,6 +283,86 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             local clip_deg = math.deg(math.asin(math.min(1, sin_clip)))
             fb:c_arc(0, 0, rx, ry, 180 - clip_deg, 180 + clip_deg, BLACK)
             fb:c_arc(0, 0, rx, ry, -clip_deg, clip_deg, BLACK)
+        end
+    end
+
+    -- Speed rings: radius = lead of a target on the crossing course, atan(V * t / D).
+    -- Only the rings that fit into the big circle are drawn
+    if SHOW_SPEED_RINGS and dist > 0 then
+        for _, v in ipairs(RING_SPEEDS_KMH) do
+            local lead = lead_angle_deg(dist, v, 90, LEAD_TIME_S)
+            if lead < circle_info - 0.05 then
+                local rx, ry = _xd(lead), _yd(lead)
+                for a0 = 0, 345, 15 do -- dashes: 8 degrees on, 7 off
+                    fb:c_arc(0, 0, rx, ry, a0, a0 + 8, BLACK)
+                end
+                fb:c_text6(tostring(v), rx + 3, -8, BLACK)
+            end
+        end
+    end
+
+    -- Course scales: one ruler per course q under the horizontal axis (left and
+    -- right: the target may move either way). A tick at the lead
+    -- alpha(V, q) = atan2(V t sin q, D + V t cos q) for each speed; labeled Qxx
+    if SHOW_COURSE_SCALES and dist > 0 then
+        local y = 12
+        for _, q in ipairs(SCALE_COURSES_DEG) do
+            c_h_line(-_xd(circle_info), _xd(circle_info), y)
+            for _, v in ipairs(RING_SPEEDS_KMH) do
+                local lead = lead_angle_deg(dist, v, q, LEAD_TIME_S)
+                if lead <= circle_info then
+                    local lx = _xd(lead)
+                    c_v_line(y - 3, y + 3, lx)
+                    c_v_line(y - 3, y + 3, -lx)
+                end
+            end
+            fb:c_text6("Q" .. q, _xd(circle_info) + 12, y, BLACK)
+            fb:c_text6("Q" .. q, -_xd(circle_info) - 12, y, BLACK)
+            y = y + 14
+        end
+    end
+
+    -- Course sectors: a polar (speed, course) grid inside the big circle for the
+    -- current distance. Angle from the vertical = the course q (0 up, 90 sideways,
+    -- 180 down; both sides), radius = target speed, the edge is TARGET_VMAX_KMH.
+    -- The pairs (q, V) whose lead alpha(V, q) does not fit into the circle are dotted
+    if SHOW_COURSE_SECTORS and dist > 0 and circle_info > 0 then
+        local rx, ry = _xd(circle_info), _yd(circle_info)
+        -- Unreachable pairs: a sparse dot lattice, exact boundary
+        local step = 4
+        for y = -ry, ry, step do
+            for x = -rx, rx, step do
+                local u, v = x / rx, y / ry
+                local rho = math.sqrt(u * u + v * v)
+                if rho > 0.02 and rho <= 1 then
+                    local q = math.deg(atan2(math.abs(u), -v))
+                    if lead_angle_deg(dist, rho * TARGET_VMAX_KMH, q, LEAD_TIME_S) > circle_info then
+                        fb:c_line(x, y, x, y, BLACK)
+                    end
+                end
+            end
+        end
+        -- Speed rings (equal steps) with the speed written on the vertical axis
+        for _, v in ipairs(RING_SPEEDS_KMH) do
+            local rho = v / TARGET_VMAX_KMH
+            if rho < 1 then
+                fb:c_arc(0, 0, nearest(rx * rho), nearest(ry * rho), 0, 180, BLACK)
+                fb:c_arc(0, 0, nearest(rx * rho), nearest(ry * rho), 180, 359.99, BLACK)
+            end
+            fb:c_text6(tostring(v), 10, nearest(-ry * rho) - 4, BLACK)
+        end
+        -- Rays by course
+        local q = 0
+        while q <= 180 do
+            local th = math.rad(q)
+            for _, side in ipairs({ 1, -1 }) do
+                if not ((q == 0 or q == 180) and side == -1) then
+                    local sx, sy = side * math.sin(th), -math.cos(th)
+                    fb:c_line(0, 0, nearest(sx * rx), nearest(sy * ry), BLACK)
+                    fb:c_text6(tostring(q), nearest(sx * (rx + 14)), nearest(sy * (ry + 8)), BLACK)
+                end
+            end
+            q = q + SECTOR_STEP_DEG
         end
     end
 

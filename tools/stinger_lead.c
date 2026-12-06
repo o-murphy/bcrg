@@ -20,10 +20,15 @@
 /* Click values are cm@100m per pixel: 1 cm@100m = 0.1 mrad = 1e-4 rad */
 #define CLICK_TO_RAD 1e-4
 
-#define ELEVATION_MAX_DEG  10.0   /* B to the canoes' top line */
+#define ELEVATION_MAX_DEG  10.0   /* center of B to the top line of the brackets */
 #define ELEVATION_GAP_DEG   0.0   /* margin when the vertical FOV is too small */
-#define LEAD_MAX_DEG       10.0   /* largest canoe offset, to each side */
-#define CANOE_DIAMETER_DEG  0.5   /* canoes C and E */
+#define LEAD_MAX_DEG       10.0   /* largest circle radius (L MAX) */
+#define MAX_LAYOUT_DEG     20.0   /* the row C..E spans the screen, at most this angle */
+#define B_DIAMETER_DEG      0.5   /* ring B */
+#define C_WIDTH_DEG         1.72  /* bracket C (left) */
+#define E_WIDTH_DEG         1.23  /* bracket E (right) */
+#define BRACKET_DEPTH_DEG   0.83  /* depth of the U brackets */
+#define D_OFFSET_DEG        0.6   /* shift of ring B and bracket D to the right of the center */
 #define LEAD_TIME_S         1.0   /* lead time t */
 #define TARGET_VMAX_KMH  1000.0   /* the fastest target, for QMAX (keep in sync with TARGET_VMAX_KMH in the template) */
 
@@ -32,13 +37,31 @@ static double clamp_nonneg(double v)
     return v > 0.0 ? v : 0.0;
 }
 
-/* Circle radius = the canoe offset: the largest lead the screen allows,
- * at most LEAD_MAX_DEG. Depends only on the field of view and the canoes. */
+/* Width of the row C..E: the whole screen, at most MAX_LAYOUT_DEG */
+static double layout_rad(double hfov_rad)
+{
+    double lim = MAX_LAYOUT_DEG * DEG_TO_RAD;
+    return hfov_rad < lim ? hfov_rad : lim;
+}
+
+/* Offsets of the centers of C (to the left) and E (to the right) from the
+ * screen center: the brackets touch the edges of the row */
+static double canoe_c_rad(double hfov_rad)
+{
+    return clamp_nonneg(layout_rad(hfov_rad) / 2.0 - C_WIDTH_DEG * DEG_TO_RAD / 2.0);
+}
+
+static double canoe_e_rad(double hfov_rad)
+{
+    return clamp_nonneg(layout_rad(hfov_rad) / 2.0 - E_WIDTH_DEG * DEG_TO_RAD / 2.0);
+}
+
+/* Circle radius (L MAX) = half of the angle between the centers of C and E,
+ * at most LEAD_MAX_DEG. Depends only on the field of view. */
 static double circle_rad(double hfov_rad)
 {
-    double radius = CANOE_DIAMETER_DEG * DEG_TO_RAD / 2.0;
     double lim = LEAD_MAX_DEG * DEG_TO_RAD;
-    double c = hfov_rad / 2.0 - radius;
+    double c = (canoe_c_rad(hfov_rad) + canoe_e_rad(hfov_rad)) / 2.0;
     if (c > lim) {
         c = lim;
     }
@@ -76,7 +99,7 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
                                  float click_x, float click_y,
                                  float speed_kmh, float dist_m)
 {
-    stinger_lead_t r = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
+    stinger_lead_t r = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
 
     if (width_px <= 0.0f || height_px <= 0.0f || click_x <= 0.0f ||
         click_y <= 0.0f || speed_kmh <= 0.0f || dist_m <= 0.0f) {
@@ -86,15 +109,17 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
     double hfov = (double)width_px * click_x * CLICK_TO_RAD;
     double vfov = (double)height_px * click_y * CLICK_TO_RAD;
 
-    /* Elevation: 10 degrees, squeezed if the vertical FOV is too small */
+    /* Elevation (center of B to the top line of the brackets): 10 degrees,
+     * squeezed if the vertical FOV is too small: the top of ring B and the
+     * bottom of the brackets must fit the image */
     double elev = ELEVATION_MAX_DEG * DEG_TO_RAD;
-    double elev_fit = vfov - ELEVATION_GAP_DEG * DEG_TO_RAD;
+    double elev_fit = vfov - (B_DIAMETER_DEG / 2.0 + BRACKET_DEPTH_DEG + ELEVATION_GAP_DEG) * DEG_TO_RAD;
     if (elev_fit < elev) {
         elev = elev_fit;
     }
     elev = clamp_nonneg(elev);
 
-    /* Circle and canoes: the screen limit, independent of speed and distance */
+    /* Circle and brackets: the screen limit, independent of speed and distance */
     double circle = circle_rad(hfov);
 
     /* Target lead on the crossing course: atan(V t / D) */
@@ -106,7 +131,9 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
 
     r.elevation = (float)elev;
     r.circle = (float)circle;
-    r.canoe = (float)circle;
+    r.canoe_c = (float)canoe_c_rad(hfov);
+    r.canoe_e = (float)canoe_e_rad(hfov);
+    r.d_offset = (float)(D_OFFSET_DEG * DEG_TO_RAD);
     r.lead = (float)lead;
     r.qmax = (float)qmax;
     r.reachable = lead <= circle ? 1 : 0;
@@ -174,7 +201,9 @@ int main(int argc, char **argv)
     print_angle("vfov", vfov);
     print_angle("elevation", r.elevation);
     print_angle("circle", r.circle);
-    print_angle("canoe", r.canoe);
+    print_angle("canoe C", r.canoe_c);
+    print_angle("canoe E", r.canoe_e);
+    print_angle("D offset", r.d_offset);
     print_angle("lead", r.lead);
     print_angle("qmax", r.qmax);
     printf("reachable %s (lead %s circle)\n",

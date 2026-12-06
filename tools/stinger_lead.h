@@ -12,17 +12,23 @@ extern "C" {
 #endif
 
 typedef struct {
-    /* Vertical angle between the center of B and the canoes' top line.
-     * 10 degrees, squeezed to vertical FOV minus 1 degree if the FOV is small.
-     * Ring B is elevation/2 above the center. */
+    /* Vertical angle between the center of ring B and the top line of the U
+     * brackets. 10 degrees, squeezed if the vertical FOV is too small (the top of
+     * ring B and the bottom of the brackets must fit the image). */
     float elevation;
 
-    /* Radius of the large circle = the largest lead the screen allows:
-     * min(10, HFOV/2 - canoe radius). Does not depend on speed or distance. */
+    /* Radius of the large circle (L MAX): half of the angle between the centers
+     * of the brackets C and E, at most 10 degrees. Does not depend on speed or
+     * distance. */
     float circle;
 
-    /* Canoe offset from the center, to each side: the same as circle. */
-    float canoe;
+    /* Offsets of the centers of the brackets C (left) and E (right) from the
+     * screen center. The row C..E spans the screen, at most 20 degrees. */
+    float canoe_c;
+    float canoe_e;
+
+    /* Shift of ring B and the center bracket D to the right of the center. */
+    float d_offset;
 
     /* Target lead for the crossing course (q = 90): atan(V * t / D). */
     float lead;

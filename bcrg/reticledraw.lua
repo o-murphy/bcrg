@@ -94,7 +94,7 @@ end
 
 function ReticleDraw:c_text6(s, x, y, color)
     local sh = 2
-    local l = string.len(s)
+    local l = utf8_length(s)
     local hw = l * 5.8 // 2
     self:text6(s, self.cx + x - hw, self.cy + y - sh, color)
 end

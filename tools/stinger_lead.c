@@ -25,6 +25,7 @@
 #define LEAD_MAX_DEG       10.0   /* largest canoe offset, to each side */
 #define CANOE_DIAMETER_DEG  0.5   /* canoes C and E */
 #define LEAD_TIME_S         1.0   /* lead time t */
+#define TARGET_VMAX_KMH  1000.0   /* the fastest target, for QMAX (keep in sync with TARGET_VMAX_KMH in the template) */
 
 static double clamp_nonneg(double v)
 {
@@ -42,6 +43,23 @@ static double circle_rad(double hfov_rad)
         c = lim;
     }
     return clamp_nonneg(c);
+}
+
+/* Maximum course angle: the course at which the lead of the fastest target
+ * (TARGET_VMAX_KMH) reaches the circle radius, sin(q - R) = D sin(R) / (V t).
+ * At most 90 degrees. Depends only on the field of view and the distance. */
+static double qmax_rad(double circle, double dist_m)
+{
+    if (circle <= 0.0 || dist_m <= 0.0) {
+        return 0.0;
+    }
+    double s = TARGET_VMAX_KMH / 3.6 * LEAD_TIME_S;
+    double k = dist_m * sin(circle) / s;
+    if (k >= 1.0) {
+        return PI_D / 2.0;
+    }
+    double q = circle + asin(k);
+    return q > PI_D / 2.0 ? PI_D / 2.0 : q;
 }
 
 float stinger_lead_angle(float speed_kmh, float dist_m, float course_rad)
@@ -83,19 +101,8 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
     double s = (double)speed_kmh / 3.6 * LEAD_TIME_S;
     double lead = atan2(s, (double)dist_m);
 
-    /* Course angle at which the lead reaches the circle: sin(q - L) = D sin(L) / (V t) */
-    double qmax = PI_D / 2.0;
-    if (circle <= 0.0) {
-        qmax = 0.0;
-    } else {
-        double k = (double)dist_m * sin(circle) / s;
-        if (k < 1.0) {
-            qmax = circle + asin(k);
-            if (qmax > PI_D / 2.0) {
-                qmax = PI_D / 2.0;
-            }
-        }
-    }
+    /* Maximum course angle for the fastest target: independent of the speed */
+    double qmax = qmax_rad(circle, (double)dist_m);
 
     r.elevation = (float)elev;
     r.circle = (float)circle;
@@ -104,6 +111,15 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
     r.qmax = (float)qmax;
     r.reachable = lead <= circle ? 1 : 0;
     return r;
+}
+
+float stinger_lead_qmax(float width_px, float click_x, float dist_m)
+{
+    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f) {
+        return 0.0f;
+    }
+    double hfov = (double)width_px * click_x * CLICK_TO_RAD;
+    return (float)qmax_rad(circle_rad(hfov), (double)dist_m);
 }
 
 float stinger_lead_vmax(float width_px, float click_x, float dist_m)
@@ -166,6 +182,8 @@ int main(int argc, char **argv)
 
     printf("\ndistance %.0f m, vmax at q = 90 deg: %.1f km/h\n",
            (double)dist, (double)stinger_lead_vmax(w, cx, dist));
+    printf("qmax for %.0f km/h: %.3f deg (does not depend on the target speed)\n",
+           TARGET_VMAX_KMH, (double)stinger_lead_qmax(w, cx, dist) / DEG_TO_RAD);
 
     /* Table: the given speeds, or 1000, 800, 600, 400 km/h */
     float default_speeds[] = {1000.0f, 800.0f, 600.0f, 400.0f};
@@ -196,11 +214,10 @@ int main(int argc, char **argv)
     }
     stinger_lead_curve(w, h, cx, cy, dist, speeds, out, n);
 
-    printf("speed km/h | lead deg  | qmax\n");
+    printf("speed km/h | lead deg  | reachable\n");
     for (int i = 0; i < n; i++) {
-        printf("%10.0f | %9.4f | %.6f rad %7.3f deg\n", (double)speeds[i],
-               (double)(stinger_lead_calc(w, h, cx, cy, speeds[i], dist).lead / DEG_TO_RAD),
-               (double)out[i].qmax, (double)(out[i].qmax / DEG_TO_RAD));
+        printf("%10.0f | %9.4f | %s\n", (double)speeds[i],
+               (double)(out[i].lead / DEG_TO_RAD), out[i].reachable ? "yes" : "no");
     }
 
     free(out);

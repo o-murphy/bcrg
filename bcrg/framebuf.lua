@@ -572,25 +572,59 @@ function FrameBuffer:text(s, x0, y0, col)
     end
 end
 
+-- Decode a UTF-8 string into an array of code points. Invalid UTF-8 is read as
+-- single bytes.
+local function utf8_codepoints(s)
+    local cps = {}
+    if utf8 and utf8.len(s) then
+        for _, cp in utf8.codes(s) do
+            cps[#cps + 1] = cp
+        end
+    else
+        for i = 1, #s do
+            cps[i] = string.byte(s, i)
+        end
+    end
+    return cps
+end
+
+-- Number of characters (not bytes) in a UTF-8 string
+function utf8_length(s)
+    return #utf8_codepoints(s)
+end
+
+-- Ukrainian apostrophes are drawn as the ASCII one
+local APOSTROPHES = {[0x02BC] = 39, [0x2019] = 39, [0x2018] = 39}
+
 function FrameBuffer:text6(s, x0, y0, col)
     col = col or 1
-    for i = 1, #s do
-        local chr = string.byte(s, i)
-        if chr < 32 or chr > 127 then
-            chr = 127
-        end
+    for _, cp in ipairs(utf8_codepoints(s)) do
+        cp = APOSTROPHES[cp] or cp
+        local cyr = font_cyr_6x6[font_cyr_lower_6x6[cp] or cp]
         local chr_data = {}
-        for j = 0, 5 do
-            chr_data[j+1] = font_128_6x6[(chr - 32) * 6 + j + 1]
+        local top_bit = 5
+        if cyr then
+            chr_data = cyr
+            top_bit = 6   -- bit 6: mark one row above the cap height
+        else
+            if cp < 32 or cp > 127 then
+                cp = 127
+            end
+            for j = 0, 5 do
+                chr_data[j+1] = font_128_6x6[(cp - 32) * 6 + j + 1]
+            end
         end
         for j = 1, 6 do
             if x0 + j - 1 >= self.width then
                 break
             end
             local vline_data = chr_data[j]
-            for bit = 0, 5 do
+            for bit = 0, top_bit do
                 if bit_band(vline_data, bit_lshift(1, bit)) ~= 0 then
                     local y = y0 + bit
+                    if bit == 6 then
+                        y = y0 - 1
+                    end
                     if y >= 1 and y <= self.height then
                         self:pixel(x0 + j - 1, y, col)
                     end

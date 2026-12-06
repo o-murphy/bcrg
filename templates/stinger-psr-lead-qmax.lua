@@ -11,18 +11,20 @@
 --   elevation = min(10, vFOV - gap)
 --       vertical angle between the center of ring B and the top line of the
 --       canoes; B is elevation/2 above the center, the canoes elevation/2 below
---   lead = min(10, hFOV/2 - canoe radius, atan(V * t / D))
---       canoe offset from the center, to each side; at most 10 degrees, or the
---       largest one that fits into the screen
---   q_max = lead + asin(D * sin(lead) / (V * t)), at most 90
---       course angle (aspect) at which this lead is reached, labelled on the
---       canoes
+--   R = min(10, hFOV/2 - canoe radius)
+--       the largest lead angle the screen allows: the radius of the big circle
+--       and the offset of the canoes from the center (field of view only)
+--   QMAX = R + asin(D * sin(R) / (Vmax * t)), at most 90
+--       the maximum course angle (aspect) at which the lead still fits into the
+--       circle, for the fastest target Vmax = TARGET_VMAX_KMH. It depends only
+--       on the field of view and the distance, not on the target speed. Labelled
+--       on the canoes.
 --
--- The lead for the course angle q is exact:
+-- The lead of the target for the course angle q is exact:
 --   alpha = atan2(V * t * sin(q), D + V * t * cos(q))
 -- (q is the angle between the target velocity and the line of sight; 90 is
--- crossing). The lead time t = 1 s and the reference values are from an
--- unverified source.
+-- crossing). The mark L is drawn for q = 90: alpha = atan(V * t / D). The lead
+-- time t = 1 s and the reference values are from an unverified source.
 --
 -- Parameters can be changed below or passed through the `adjustment` table:
 --   adjustment.distance (m), adjustment.speed (km/h)
@@ -35,16 +37,19 @@ local WHITE = 1
 
 local CENTER_SMALL_CROSS = true
 local QMAX_CIRCLE = true        -- 1-second drift limit circle/arcs centered at screen center
-local BIAS_ARROWS = true
-local ANGLE_LABELS = true
+local BIAS_ARROWS = false
+local ANGLE_LABELS = false      -- ring B diameter and QMAX over the canoes
 local INFO_TEXT = true
+local SHOW_TARGET_LEAD = false   -- mark L: lead of the target on the crossing course (uses SPEED_KMH)
+local SHOW_SPEED = false         -- target speed V in the info text in the corner
 
 -- Click values are in cm@100m, 1 degree = 174.533 cm@100m
 local CM100_PER_DEG = 174.533
 
 -- Target parameters (defaults)
-local DISTANCE_M = 1420         -- distance to the target, m
-local SPEED_KMH = 600           -- target speed, km/h
+local DISTANCE_M = 2000         -- distance to the target, m
+local SPEED_KMH = 600           -- target speed, km/h (only for the mark L)
+local TARGET_VMAX_KMH = 1000    -- the fastest target, for QMAX
 local LEAD_TIME_S = 1.0         -- lead time, s
 
 -- Reticle angles, degrees
@@ -54,9 +59,9 @@ local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each sid
 
 -- Elements, degrees
 local B_DIAMETER_DEG = 0.5      -- ring B (focusing ring)
-local C_DIAMETER_DEG = 0.5      -- half-circles C and E (canoes)
+local C_DIAMETER_DEG = 1      -- half-circles C and E (canoes)
 local C_RAISE_DEG = 0           -- how far the canoes are raised above their base
-local D_WIDTH_DEG = 0.5         -- notch D, between its vertical sides
+local D_WIDTH_DEG = C_DIAMETER_DEG         -- notch D, between its vertical sides
 local OUTER_LINE_DEG = 1.6      -- length of the outer horizontal lines
 
 -- Measurement grid, degrees
@@ -183,30 +188,29 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- reticle is squeezed to fit the image, leaving the gap at the edges
     local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - ELEVATION_GAP_DEG))
 
-    -- Lead: at most LEAD_MAX_DEG to each side; if the screen does not allow it,
-    -- the maximum lead that fits. The canoe center is at most half FOV minus its
-    -- radius, and the lead for the crossing course (q = 90) is the largest
-    -- possible one.
-    local lead = 0
-    local q_max = 0
-    if dist > 0 and speed > 0 then
-        local alpha_edge = math.max(0, fov_x / 2 - C_DIAMETER_DEG / 2)
-        local alpha_cross = lead_angle_deg(dist, speed, 90, LEAD_TIME_S)
-        lead = math.min(LEAD_MAX_DEG, alpha_edge, alpha_cross)
-        q_max = course_for_lead_deg(dist, speed, LEAD_TIME_S, lead)
+    -- R: the largest lead angle the screen allows, at most LEAD_MAX_DEG. The
+    -- canoe center is at most half FOV minus its radius.
+    local circle_info = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    -- QMAX: the maximum course angle for the fastest target, FOV and distance only
+    local qmax = 0
+    if dist > 0 then
+        qmax = course_for_lead_deg(dist, TARGET_VMAX_KMH, LEAD_TIME_S, circle_info)
     end
 
     -- Info: FOV and target parameters
     if INFO_TEXT then
-        fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 10, 10, BLACK)
-        fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 10, 20, BLACK)
-        fb:text6(string.format("LEAD %.1f QMAX %d", lead, nearest(q_max)), 10, 30, BLACK)
+        fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 20, 20, BLACK)
+        if SHOW_SPEED then
+            fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, 60, BLACK)
+        else
+            fb:text6(string.format("AT %sM", fmt(dist)), 20, 60, BLACK)
+        end
         -- Max speed on the crossing course for this distance: the circle radius
-        -- is the largest lead the screen allows, V = 3.6 * D * tan(R) / t
-        local circle_info = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+        -- is R, V = 3.6 * D * tan(R) / t
         local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S
-        fb:text6(string.format("CIRCLE %.2f DIST %dM", circle_info, dist), 10, 40, BLACK)
-        fb:text6(string.format("VMAX %d KM/H AT %dM", nearest(vmax_info), dist), 10, 50, BLACK)
+        fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK)
+        fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK)
+        fb:text6(string.format("V MAX %d KM/H", nearest(vmax_info)), 20, 50, BLACK)
     end
 
     -- Small Cross
@@ -218,7 +222,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Qmax 1-second drift limit circle / side arcs centered at (0, 0)
     -- Radius = the largest lead the screen allows (HFOV/2 minus canoe radius,
     -- at most LEAD_MAX_DEG). It does not depend on the target speed or distance.
-    local circle_deg = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    local circle_deg = circle_info
     if QMAX_CIRCLE and circle_deg > 0 then
         local rx = _xd(circle_deg)
         local ry = _yd(circle_deg)
@@ -247,7 +251,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Centers of the half-circles C and E: at the lead angle, below the center
     -- Canoes: at LEAD_MAX if the FOV allows it, otherwise touching the screen edges
-    local canoe_deg = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    local canoe_deg = circle_info
     local canoe_cx = _xd(canoe_deg)
     -- Canoes are raised by C_RAISE_DEG
     local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG) - _yd(B_DIAMETER_DEG/2)
@@ -278,16 +282,16 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- LEFT ARC (use c_arc, coordinates are relative to center)
     fb:c_arc(-canoe_cx, canoe_cy, canoe_rx, canoe_ry, 90, 270, BLACK)
 
-    -- Labels: B diameter and the course angle (aspect) of the lead
+    -- Labels: B diameter and QMAX
     if ANGLE_LABELS then
         fb:c_text6(fmt(B_DIAMETER_DEG), _xd(B_DIAMETER_DEG / 2) + 14, b_cy, BLACK)
-        local q_text = "Q" .. nearest(course_for_lead_deg(dist, speed, LEAD_TIME_S, canoe_deg))
+        local q_text = "Q" .. nearest(qmax)
         fb:c_text6(q_text, -canoe_cx, canoe_cy - 8, BLACK)
         fb:c_text6(q_text, canoe_cx, canoe_cy - 8, BLACK)
     end
 
     -- Target lead for the crossing course, shown separately from the canoes
-    if dist > 0 and speed > 0 then
+    if SHOW_TARGET_LEAD and dist > 0 and speed > 0 then
         local target = lead_angle_deg(dist, speed, 90, LEAD_TIME_S)
         local tlabel = "L" .. string.format("%.1f", target)
         if target <= canoe_deg then

@@ -27,8 +27,9 @@ typedef struct {
     /* Target lead for the crossing course (q = 90): atan(V * t / D). */
     float lead;
 
-    /* Course angle (deg) up to which the lead fits into the circle: the
-     * course at which the lead reaches the circle radius. 0 if no circle. */
+    /* Maximum course angle: the course at which the lead of the fastest target
+     * (1000 km/h) reaches the circle radius. At most 90 degrees. Depends only
+     * on the field of view and the distance, not on the target speed. */
     float qmax;
 
     /* 1 if the target lead fits into the circle (reachable on the crossing
@@ -65,6 +66,14 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
                                  float speed_kmh, float dist_m);
 
 /*
+ * Maximum course angle (rad) for the fastest target (1000 km/h): the same as
+ * stinger_lead_t.qmax. Depends only on the field of view and the distance.
+ *
+ * Non-positive arguments give 0.
+ */
+float stinger_lead_qmax(float width_px, float click_x, float dist_m);
+
+/*
  * Maximum speed (km/h) of a target on the crossing course (q = 90 degrees)
  * whose lead still fits into the circle, for the given distance:
  * V = 3.6 * D * tan(circle) / t. Faster targets are not reachable on the
@@ -76,8 +85,8 @@ float stinger_lead_vmax(float width_px, float click_x, float dist_m);
 
 /*
  * Curve of the reticle angles over the speeds: for each of the n speeds
- * (km/h) fills out[i] the same way as stinger_lead_calc() does. The circle
- * and the canoes do not depend on the speed; lead and qmax do.
+ * (km/h) fills out[i] the same way as stinger_lead_calc() does. Only lead and
+ * reachable depend on the speed.
  *
  * speeds_kmh and out must have n elements.
  */

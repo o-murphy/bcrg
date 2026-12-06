@@ -50,8 +50,10 @@ local SHOW_SPEED_RINGS = false -- dashed rings: lead of a target on the crossing
 local RING_SPEEDS_KMH = { 200, 400, 600, 800, 1000 }
 local SHOW_COURSE_SCALES = false -- rulers under the horizontal axis: lead of each speed in RING_SPEEDS_KMH for the courses in SCALE_COURSES_DEG
 local SCALE_COURSES_DEG = { 90, 60, 30 }
-local SHOW_COURSE_SECTORS = true -- polar course grid: speed-course polar grid: rays by course q, rings by speed, dotted = unreachable
+local SHOW_COURSE_SECTORS = true -- polar course grid: speed-course polar grid: rays by course q, rings by speed, the line is the reachability boundary
 local SECTOR_STEP_DEG = 30
+local SECTOR_DOT_PX = 4 -- distance between the dots of the rings and rays, px
+local TARGET_ELEVATION_DEG = 0 -- elevation angle of the target (line of sight above the horizon), degrees
 local VMAX_COURSES_DEG = { 60, 30 } -- courses q for the extra V lines in the info text
 local TARGET_VMAX_KMH = 1000 -- the fastest target, for QMAX
 local LEAD_TIME_S = 1.0 -- lead time, s
@@ -325,20 +327,33 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Course sectors: a polar (speed, course) grid inside the big circle for the
     -- current distance. Angle from the vertical = the course q (0 up, 90 sideways,
     -- 180 down; both sides), radius = target speed, the edge is TARGET_VMAX_KMH.
-    -- The pairs (q, V) whose lead alpha(V, q) does not fit into the circle are dotted
+    -- The pairs (q, V) whose lead alpha(V, q) does not fit into the circle lie beyond the boundary line
     if SHOW_COURSE_SECTORS and dist > 0 and circle_info > 0 then
         local rx, ry = _xd(circle_info), _yd(circle_info)
-        -- Unreachable pairs: a sparse dot lattice, exact boundary
-        local step = 4
-        for y = -ry, ry, step do
-            for x = -rx, rx, step do
-                local u, v = x / rx, y / ry
-                local rho = math.sqrt(u * u + v * v)
-                if rho > 0.02 and rho <= 1 then
-                    local q = math.deg(atan2(math.abs(u), -v))
-                    if lead_angle_deg(dist, rho * TARGET_VMAX_KMH, q, LEAD_TIME_S) > circle_info then
-                        fb:c_line(x, y, x, y, BLACK)
-                    end
+        -- Reachability boundary: for each course q the largest speed whose lead fits
+        -- into the circle, V = 3.6 D sin(R) / (t sin(q3d - R)); the pairs beyond the line
+        -- (farther from the center) are unreachable. Where the line is outside the
+        -- edge (V > TARGET_VMAX_KMH) it is not drawn
+        local R_rad = math.rad(circle_info)
+        local eps = math.rad(TARGET_ELEVATION_DEG)
+        local function boundary_rho(q)
+            -- the grid angle is the horizontal aspect of a horizontally flying target:
+            -- cos(q3d) = cos(q) * cos(elevation)
+            local q3d = math.acos(math.cos(math.rad(q)) * math.cos(eps))
+            if q3d <= R_rad then return nil end
+            return 3.6 * dist * math.sin(R_rad) / (LEAD_TIME_S * math.sin(q3d - R_rad)) / TARGET_VMAX_KMH
+        end
+        for _, side in ipairs({ 1, -1 }) do
+            local px, py
+            for q = 0, 180, 1 do
+                local rho = boundary_rho(q)
+                if rho and rho < 1 then
+                    local x = nearest(side * math.sin(math.rad(q)) * rx * rho)
+                    local y = nearest(-math.cos(math.rad(q)) * ry * rho)
+                    if px then fb:c_line(px, py, x, y, BLACK) end
+                    px, py = x, y
+                else
+                    px = nil
                 end
             end
         end
@@ -346,8 +361,13 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         for _, v in ipairs(RING_SPEEDS_KMH) do
             local rho = v / TARGET_VMAX_KMH
             if rho < 1 then
-                fb:c_arc(0, 0, nearest(rx * rho), nearest(ry * rho), 0, 180, BLACK)
-                fb:c_arc(0, 0, nearest(rx * rho), nearest(ry * rho), 180, 359.99, BLACK)
+                -- dotted ring: a dot every SECTOR_DOT_PX along the line
+                local n = math.max(8, math.floor(2 * math.pi * math.max(rx, ry) * rho / SECTOR_DOT_PX + 0.5))
+                for k = 0, n - 1 do
+                    local a = 2 * math.pi * k / n
+                    local x, y = nearest(rx * rho * math.cos(a)), nearest(ry * rho * math.sin(a))
+                    fb:c_line(x, y, x, y, BLACK)
+                end
             end
             fb:c_text6(tostring(v), 10, nearest(-ry * rho) - 4, BLACK)
         end
@@ -358,7 +378,13 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             for _, side in ipairs({ 1, -1 }) do
                 if not ((q == 0 or q == 180) and side == -1) then
                     local sx, sy = side * math.sin(th), -math.cos(th)
-                    fb:c_line(0, 0, nearest(sx * rx), nearest(sy * ry), BLACK)
+                    -- dotted ray from the center to the circle
+                    local len = math.sqrt((sx * rx) ^ 2 + (sy * ry) ^ 2)
+                    for k = 0, math.floor(len / SECTOR_DOT_PX) do
+                        local f = k * SECTOR_DOT_PX / len
+                        local x, y = nearest(sx * rx * f), nearest(sy * ry * f)
+                        fb:c_line(x, y, x, y, BLACK)
+                    end
                     fb:c_text6(tostring(q), nearest(sx * (rx + 14)), nearest(sy * (ry + 8)), BLACK)
                 end
             end

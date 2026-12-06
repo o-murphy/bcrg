@@ -1,4 +1,5 @@
--- Stinger PSR reticle with lead canoes and a measurement grid.
+-- Stinger PSR reticle: "I O I" on top, three U brackets (C, D, E) at the bottom,
+-- the big QMAX circle and a measurement grid.
 --
 -- The grid is for reading the angular size of targets: ticks on the center
 -- axes every GRID_STEP_DEG, labels every GRID_LABEL_DEG (degrees from the
@@ -8,17 +9,14 @@
 -- the canvas size. The angles below are calculated exactly as in
 -- tools/stinger_lead.h (keep the two in sync):
 --
---   elevation = min(10, vFOV - gap)
---       vertical angle between the center of ring B and the top line of the
---       canoes; B is elevation/2 above the center, the canoes elevation/2 below
---   R = min(10, hFOV/2 - canoe radius)
+--   R = min(10, half of the angle between the centers of brackets C and E)
 --       the largest lead angle the screen allows: the radius of the big circle
---       and the offset of the canoes from the center (field of view only)
+--       (field of view only)
 --   QMAX = R + asin(D * sin(R) / (Vmax * t)), at most 90
 --       the maximum course angle (aspect) at which the lead still fits into the
 --       circle, for the fastest target Vmax = TARGET_VMAX_KMH. It depends only
 --       on the field of view and the distance, not on the target speed. Labelled
---       on the canoes.
+--       over the C and E brackets.
 --
 -- The lead of the target for the course angle q is exact:
 --   alpha = atan2(V * t * sin(q), D + V * t * cos(q))
@@ -28,7 +26,6 @@
 --
 -- Parameters can be changed below or passed through the `adjustment` table:
 --   adjustment.distance (m), adjustment.speed (km/h)
-
 -- Load the framebuffer module
 require("reticledraw")
 
@@ -36,40 +33,51 @@ local BLACK = 0
 local WHITE = 1
 
 local CENTER_SMALL_CROSS = true
-local QMAX_CIRCLE = true        -- 1-second drift limit circle/arcs centered at screen center
+local QMAX_CIRCLE = true -- 1-second drift limit circle/arcs centered at screen center
 local BIAS_ARROWS = false
-local ANGLE_LABELS = false      -- ring B diameter and QMAX over the canoes
+local ANGLE_LABELS = false -- QMAX over the C and E brackets
 local INFO_TEXT = true
-local SHOW_TARGET_LEAD = false   -- mark L: lead of the target on the crossing course (uses SPEED_KMH)
-local SHOW_SPEED = false         -- target speed V in the info text in the corner
+local SHOW_TARGET_LEAD = false -- mark L: lead of the target on the crossing course (uses SPEED_KMH)
+local SHOW_SPEED = false -- target speed V in the info text in the corner
 
 -- Click values are in cm@100m, 1 degree = 174.533 cm@100m
 local CM100_PER_DEG = 174.533
 
 -- Target parameters (defaults)
-local DISTANCE_M = 2000         -- distance to the target, m
-local SPEED_KMH = 600           -- target speed, km/h (only for the mark L)
-local TARGET_VMAX_KMH = 1000    -- the fastest target, for QMAX
-local LEAD_TIME_S = 1.0         -- lead time, s
+local DISTANCE_M = 2000 -- distance to the target, m
+local SPEED_KMH = 600 -- target speed, km/h (only for the mark L)
+local TARGET_VMAX_KMH = 1000 -- the fastest target, for QMAX
+local LEAD_TIME_S = 1.0 -- lead time, s
 
 -- Reticle angles, degrees
-local ELEVATION_DEG = 10        -- vertical angle between B and the canoes' top line
-local ELEVATION_GAP_DEG = 0     -- margin when the vertical FOV is too small
-local LEAD_MAX_DEG = 10         -- max canoe offset from the center, to each side
+local ELEVATION_DEG = 10 -- vertical angle between the center of B and the bottom of the brackets
+local ELEVATION_GAP_DEG = 0 -- margin when the vertical FOV is too small
+local LEAD_MAX_DEG = 10 -- max offset of the C and E brackets from the center
+local D_OFFSET_DEG = 0.6 -- shift of the center bracket D to the right, degrees (does not depend on hFOV)
+local MAX_LAYOUT_DEG = 20 -- the layout C..E spans the whole screen width, at most this angle
 
--- Elements, degrees
-local B_DIAMETER_DEG = 0.5      -- ring B (focusing ring)
-local C_DIAMETER_DEG = 1      -- half-circles C and E (canoes)
-local C_RAISE_DEG = 0           -- how far the canoes are raised above their base
-local D_WIDTH_DEG = C_DIAMETER_DEG         -- notch D, between its vertical sides
-local OUTER_LINE_DEG = 1.6      -- length of the outer horizontal lines
+-- Layout: proportions of the real reticle picture (652x434 px frame), taken as
+-- fractions of the screen, so it looks the same on any screen and FOV. "I O I"
+-- on top, three U brackets (C, D, E) at the bottom. Pixels of the picture:
+local REF_W, REF_H = 652, 434
+local REF_SPAN = 644 -- the row C..E in the picture: left edge of C to right edge of E
+local REF_B = { tick_dx = 95.75, tick_h = 29 } -- ring B (at x = 0) and the ticks at +-tick_dx
+local B_DIAMETER_DEG = 0.5 -- ring B (focusing ring), degrees, not scaled
+
+-- Sizes of the U brackets in ring B diameters (angles, not scaled with hFOV)
+local C_W_B = 2 -- C (left)
+local D_W_B = 1.5 -- D (center)
+local E_W_B = 1.2 -- E (right)
+local BRACKET_H_B = 1 -- the same depth for all three
+local B_GAP_CHORD_B = 0.2 -- chord of the gap in ring B (at the bottom), in B diameters
+local B_LABEL = true -- diameter of the top ring B next to it
 
 -- Measurement grid, degrees
 local GRID_ENABLED = false
-local GRID_STEP_DEG = 1         -- tick spacing on the center axes
-local GRID_LABEL_DEG = 1        -- label spacing (a multiple of GRID_STEP_DEG)
-local GRID_TICK_DEG = 0.15      -- half-length of a tick mark
-local GRID_LINES = false        -- full grid lines over the whole FOV
+local GRID_STEP_DEG = 1 -- tick spacing on the center axes
+local GRID_LABEL_DEG = 1 -- label spacing (a multiple of GRID_STEP_DEG)
+local GRID_TICK_DEG = 0.15 -- half-length of a tick mark
+local GRID_LINES = false -- full grid lines over the whole FOV
 
 local function round(v)
     if v < 0 then
@@ -85,7 +93,6 @@ end
 local function nearest(v)
     return math.floor(v + 0.5)
 end
-
 
 local function arrow(fb, x, y, angle_deg, size, wing_angle_deg, color)
     -- 0 degrees is "up"
@@ -103,7 +110,6 @@ local function arrow(fb, x, y, angle_deg, size, wing_angle_deg, color)
     fb:line(nearest(x), nearest(y), nearest(x1), nearest(y1), color)
     fb:line(nearest(x), nearest(y), nearest(x2), nearest(y2), color)
 end
-
 
 -- atan2(y, x): Lua 5.3+ has a two-argument math.atan, older versions math.atan2
 local atan2 = math.atan2 or math.atan
@@ -129,7 +135,6 @@ local function course_for_lead_deg(dist_m, speed_kmh, t_s, lead_deg)
     return math.min(90, lead_deg + math.deg(math.asin(k)))
 end
 
-
 function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     local fb = make_canvas(width, height, 1)
@@ -150,8 +155,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local function _y(v)
         return round(v / ay)
     end
-    local function _xd(deg) return _x(deg * CM100_PER_DEG) end
-    local function _yd(deg) return _y(deg * CM100_PER_DEG) end
+    local function _xd(deg)
+        return _x(deg * CM100_PER_DEG)
+    end
+    local function _yd(deg)
+        return _y(deg * CM100_PER_DEG)
+    end
 
     local function c_h_line(x0, x1, y)
         fb:c_line(x0, y, x1, y, BLACK)
@@ -162,7 +171,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     end
 
     local function c_arrow(x, y, angle)
-        arrow(fb, -x+fb.cx, y+fb.cy, angle, 5, 45, BLACK)
+        arrow(fb, -x + fb.cx, y + fb.cy, angle, 5, 45, BLACK)
     end
 
     local function fmt(v)
@@ -184,13 +193,29 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         speed = adjustment.speed or speed
     end
 
-    -- Elevation: always ELEVATION_DEG; if the vertical FOV is too small, the
-    -- reticle is squeezed to fit the image, leaving the gap at the edges
-    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - ELEVATION_GAP_DEG))
+    -- Layout: the row C..E (from the left edge of C to the right edge of E)
+    -- spans the whole screen width, but at most MAX_LAYOUT_DEG when hFOV is larger.
+    local layout_deg = math.min(fov_x, MAX_LAYOUT_DEG)
+    local c_w = C_W_B * B_DIAMETER_DEG -- widths of the brackets, degrees
+    local d_w_deg = D_W_B * B_DIAMETER_DEG
+    local e_w = E_W_B * B_DIAMETER_DEG
+    -- Only the ticks beside ring B are scaled with the row: pixels per picture pixel
+    local k = layout_deg / fov_x * width / REF_SPAN
 
-    -- R: the largest lead angle the screen allows, at most LEAD_MAX_DEG. The
-    -- canoe center is at most half FOV minus its radius.
-    local circle_info = math.max(0, math.min(LEAD_MAX_DEG, fov_x / 2 - C_DIAMETER_DEG / 2))
+    -- Elevation: the distance between the center of ring B and the bottom of the
+    -- brackets. Always ELEVATION_DEG; if the vertical FOV is too small, the
+    -- reticle is squeezed to fit the image (ring B and the brackets' bottom touch
+    -- the edges), leaving the gap
+    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - B_DIAMETER_DEG / 2 - ELEVATION_GAP_DEG))
+    -- The ring (its top) and the brackets' bottom are centered vertically
+    local b_cy_deg = -(elevation + B_DIAMETER_DEG / 2) / 2 + B_DIAMETER_DEG / 2
+    local bottom_deg = b_cy_deg + elevation
+
+    -- R (L MAX): half of the angle between the centers of the C and E brackets, at
+    -- most LEAD_MAX_DEG. It is the radius of the big circle, symmetric about the center
+    local c_cx_deg = -layout_deg / 2 + c_w / 2
+    local e_cx_deg = layout_deg / 2 - e_w / 2
+    local circle_info = math.max(0, math.min(LEAD_MAX_DEG, (e_cx_deg - c_cx_deg) / 2))
     -- QMAX: the maximum course angle for the fastest target, FOV and distance only
     local qmax = 0
     if dist > 0 then
@@ -220,14 +245,14 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     end
 
     -- Qmax 1-second drift limit circle / side arcs centered at (0, 0)
-    -- Radius = the largest lead the screen allows (HFOV/2 minus canoe radius,
-    -- at most LEAD_MAX_DEG). It does not depend on the target speed or distance.
+    -- Radius = the largest lead the screen allows (the nearer of the C and E bracket
+    -- centers, at most LEAD_MAX_DEG). It does not depend on the target speed or distance.
     local circle_deg = circle_info
     if QMAX_CIRCLE and circle_deg > 0 then
         local rx = _xd(circle_deg)
         local ry = _yd(circle_deg)
         local max_y = math.floor(height / 2) - 2
-        if true then  -- full circle, even beyond the frame
+        if true then -- full circle, even beyond the frame
             -- arc() cannot take 0..360 (360 wraps to 0), so draw two halves
             fb:c_arc(0, 0, rx, ry, 0, 180, BLACK)
             fb:c_arc(0, 0, rx, ry, 180, 359.99, BLACK)
@@ -239,82 +264,71 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         end
     end
 
-    -- Ring B: above the center
-    local b_cy = -_yd(elevation / 2) + _yd(B_DIAMETER_DEG/2)
-    fb:c_arc(0, b_cy, _xd(B_DIAMETER_DEG / 2), _yd(B_DIAMETER_DEG / 2), -165, 165, BLACK)
-
-    local brick_offset = _xd(D_WIDTH_DEG / 2)
-    local outer_len = _xd(OUTER_LINE_DEG)
-
-    local canoe_rx = _xd(C_DIAMETER_DEG / 2)
-    local canoe_ry = _yd(C_DIAMETER_DEG / 2)
-
-    -- Centers of the half-circles C and E: at the lead angle, below the center
-    -- Canoes: at LEAD_MAX if the FOV allows it, otherwise touching the screen edges
-    local canoe_deg = circle_info
-    local canoe_cx = _xd(canoe_deg)
-    -- Canoes are raised by C_RAISE_DEG
-    local canoe_cy = _yd(elevation / 2 - C_RAISE_DEG) - _yd(B_DIAMETER_DEG/2)
-
-    -- The top line of the bricks passes through the arc centers
-    local brick_y = canoe_cy
-
-    -- Horizontal top lines
-    -- Inner: from notch D to the arc (only if the canoe does not touch D)
-    if canoe_cx - canoe_rx > brick_offset then
-        c_h_line(brick_offset, canoe_cx-canoe_rx, brick_y)
-        c_h_line(-brick_offset, -(canoe_cx-canoe_rx), brick_y)
+    -- U bracket: open at the top
+    local function bracket(x0, x1, yb)
+        x0 = math.max(x0, -(width // 2)) -- keep the edge lines on the canvas
+        x1 = math.min(x1, width // 2 - 1)
+        local yt = yb - _yd(BRACKET_H_B * B_DIAMETER_DEG)
+        yb = math.min(yb, height // 2 - 1)
+        c_v_line(yt, yb, x0)
+        c_v_line(yt, yb, x1)
+        c_h_line(x0, x1, yb)
+        return (x0 + x1) // 2, yt, yb
     end
-    -- Outer: from the arc outwards
-    c_h_line(canoe_cx+canoe_rx, canoe_cx+canoe_rx+outer_len, brick_y)
-    c_h_line(-(canoe_cx+canoe_rx), -(canoe_cx+canoe_rx+outer_len), brick_y)
+    -- The bottom of the brackets is the elevation below the center of B
+    local bottom_y = _yd(bottom_deg)
+    -- C and E touch the edges of the row; D is shifted by a fixed angle
+    local c_cx, c_top, c_bot = bracket(_xd(-layout_deg / 2), _xd(-layout_deg / 2 + c_w), bottom_y)
+    local d_x0 = _xd(D_OFFSET_DEG - d_w_deg / 2)
+    bracket(d_x0, _xd(D_OFFSET_DEG + d_w_deg / 2), bottom_y)
+    local e_cx, e_top = bracket(_xd(layout_deg / 2 - e_w), _xd(layout_deg / 2), bottom_y)
 
-    -- Vertical lines
-    c_v_line(brick_y, brick_y+canoe_ry, brick_offset)
-    c_v_line(brick_y, brick_y+canoe_ry, -brick_offset)
+    -- Ring B (0.5 degrees) and two vertical ticks ("I O I")
+    local b_cx = 0
+    local b_cy = _yd(b_cy_deg) -- the elevation above the bottom of the brackets
+    local b_rx, b_ry = _xd(B_DIAMETER_DEG / 2), _yd(B_DIAMETER_DEG / 2)
+    -- The gap is at the bottom; its chord is B_GAP_CHORD_B diameters, so the half
+    -- angle of the gap is asin(chord / diameter)
+    local gap_half = math.deg(math.asin(B_GAP_CHORD_B))
+    fb:c_arc(b_cx, b_cy, b_rx, b_ry, -(180 - gap_half), 180 - gap_half, BLACK)
+    if B_LABEL then
+        fb:c_text6(fmt(B_DIAMETER_DEG), b_cx + b_rx + 16, b_cy, BLACK)
+    end
+    local tick_h = nearest(REF_B.tick_h * k / 2)
+    c_v_line(b_cy - tick_h, b_cy + tick_h, -nearest(REF_B.tick_dx * k))
+    c_v_line(b_cy - tick_h, b_cy + tick_h, nearest(REF_B.tick_dx * k))
 
-    -- Horizontal bottom line
-    c_h_line(brick_offset, -brick_offset, brick_y+canoe_ry)
-
-    -- RIGHT ARC (use c_arc, coordinates relative to center)
-    fb:c_arc(canoe_cx, canoe_cy, canoe_rx, canoe_ry, 90, 270, BLACK)
-
-    -- LEFT ARC (use c_arc, coordinates are relative to center)
-    fb:c_arc(-canoe_cx, canoe_cy, canoe_rx, canoe_ry, 90, 270, BLACK)
-
-    -- Labels: B diameter and QMAX
+    -- Labels: QMAX over the C and E brackets
     if ANGLE_LABELS then
-        fb:c_text6(fmt(B_DIAMETER_DEG), _xd(B_DIAMETER_DEG / 2) + 14, b_cy, BLACK)
         local q_text = "Q" .. nearest(qmax)
-        fb:c_text6(q_text, -canoe_cx, canoe_cy - 8, BLACK)
-        fb:c_text6(q_text, canoe_cx, canoe_cy - 8, BLACK)
+        fb:c_text6(q_text, c_cx, c_top - 8, BLACK)
+        fb:c_text6(q_text, e_cx, e_top - 8, BLACK)
     end
 
-    -- Target lead for the crossing course, shown separately from the canoes
+    -- Target lead for the crossing course, shown separately from the brackets
     if SHOW_TARGET_LEAD and dist > 0 and speed > 0 then
         local target = lead_angle_deg(dist, speed, 90, LEAD_TIME_S)
         local tlabel = "L" .. string.format("%.1f", target)
-        if target <= canoe_deg then
+        local mid = (c_top + c_bot) // 2
+        if target <= circle_info then
             local lx = _xd(target)
-            c_v_line(canoe_cy-8, canoe_cy+8, lx)
-            c_v_line(canoe_cy-8, canoe_cy+8, -lx)
-            fb:c_text6(tlabel, lx, canoe_cy+12, BLACK)
-            fb:c_text6(tlabel, -lx, canoe_cy+12, BLACK)
+            c_v_line(mid - 8, mid + 8, lx)
+            c_v_line(mid - 8, mid + 8, -lx)
+            fb:c_text6(tlabel, lx, mid + 12, BLACK)
+            fb:c_text6(tlabel, -lx, mid + 12, BLACK)
         else
-            fb:c_text6(tlabel .. " OUT", canoe_cx, canoe_cy+12, BLACK)
-            fb:c_text6(tlabel .. " OUT", -canoe_cx, canoe_cy+12, BLACK)
+            fb:c_text6(tlabel .. " OUT", e_cx, mid + 12, BLACK)
+            fb:c_text6(tlabel .. " OUT", c_cx, mid + 12, BLACK)
         end
     end
 
     -- Bias
     if BIAS_ARROWS then
-        local x1 = canoe_cx-8
-        local x2 = canoe_cx+8
-        local y = canoe_cy+canoe_ry//3
-        c_h_line(x1, x2, y)
-        c_h_line(-x1, -x2, y)
-        c_arrow(x1, y, 90)
-        c_arrow(-x1, y, -90)
+        local y = (c_top + c_bot) // 2
+        c_h_line(c_cx - 8, c_cx + 8, y)
+        c_h_line(e_cx - 8, e_cx + 8, y)
+        c_arrow(c_cx - 8, y, 90)
+        c_arrow(e_cx + 8, y, -90)
     end
 
     -- Measurement grid

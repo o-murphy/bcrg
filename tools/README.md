@@ -107,11 +107,28 @@ speed km/h | lead deg  | reachable
        800 |    8.4270 | no
        600 |    6.3402 | no
        400 |    4.2364 | no
+       200 |    2.1211 | yes
+
+distance m | vmax km/h | qmax deg
+       500 |      99.6 |    8.876
+      1000 |     199.2 |   14.643
+      1500 |     298.9 |   20.530
+      2000 |     398.5 |   26.613
+      2500 |     498.1 |   32.992
+      3000 |     597.7 |   39.809
+
+distance m | vmax km/h | qmax deg |  200 km/h |  400 km/h |  600 km/h |  800 km/h | 1000 km/h |
+       500 |      99.6 |    8.876 |      no   |      no   |      no   |      no   |      no   |
+      1000 |     199.2 |   14.643 |      no   |      no   |      no   |      no   |      no   |
+      1500 |     298.9 |   20.530 |     yes   |      no   |      no   |      no   |      no   |
+      2000 |     398.5 |   26.613 |     yes   |      no   |      no   |      no   |      no   |
+      2500 |     498.1 |   32.992 |     yes   |     yes   |      no   |      no   |      no   |
+      3000 |     597.7 |   39.809 |     yes   |     yes   |      no   |      no   |      no   |
 ```
 
 After the result for the given speed the executable prints `vmax`, `qmax` (which
-does not depend on the target speed) and a table of the lead for 1000, 800, 600 and
-400 km/h at the same distance. Other table speeds can be listed after the distance:
+does not depend on the target speed) and a table of the lead for 1000, 800, 600, 400 and
+200 km/h at the same distance, a table of `vmax` and `qmax` for the distances 500, 1000, 1500, 2000, 2500 and 3000 m, and a reachability table (yes/no) of the same distances against 200, 400, 600, 800 and 1000 km/h. Other table speeds can be listed after the distance:
 `./stinger_lead 640 512 2.13 2.13 600 1500 900 700 500` (up to 32).
 The executable prints each value in radians and degrees; the library returns radians only.
 

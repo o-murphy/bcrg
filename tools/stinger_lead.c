@@ -14,23 +14,23 @@
 
 #include "stinger_lead.h"
 
-#define PI_D        3.14159265358979323846
-#define DEG_TO_RAD  (PI_D / 180.0)
+#define PI_D 3.14159265358979323846
+#define DEG_TO_RAD (PI_D / 180.0)
 
 /* Click values are cm@100m per pixel: 1 cm@100m = 0.1 mrad = 1e-4 rad */
 #define CLICK_TO_RAD 1e-4
 
-#define ELEVATION_MAX_DEG  10.0   /* center of B to the top line of the brackets */
-#define ELEVATION_GAP_DEG   0.0   /* margin when the vertical FOV is too small */
-#define LEAD_MAX_DEG       10.0   /* largest circle radius (L MAX) */
-#define MAX_LAYOUT_DEG     20.0   /* the row C..E spans the screen, at most this angle */
-#define B_DIAMETER_DEG      0.5   /* ring B */
-#define C_WIDTH_DEG         1.72  /* bracket C (left) */
-#define E_WIDTH_DEG         1.23  /* bracket E (right) */
-#define BRACKET_DEPTH_DEG   0.83  /* depth of the U brackets */
-#define D_OFFSET_DEG        0.6   /* shift of ring B and bracket D to the right of the center */
-#define LEAD_TIME_S         1.0   /* lead time t */
-#define TARGET_VMAX_KMH  1000.0   /* the fastest target, for QMAX (keep in sync with TARGET_VMAX_KMH in the template) */
+#define ELEVATION_MAX_DEG 10.0 /* center of B to the top line of the brackets */
+#define ELEVATION_GAP_DEG 0.0  /* margin when the vertical FOV is too small */
+#define LEAD_MAX_DEG 10.0      /* largest circle radius (L MAX) */
+#define MAX_LAYOUT_DEG 20.0    /* the row C..E spans the screen, at most this angle */
+#define B_DIAMETER_DEG 0.5     /* ring B */
+#define C_WIDTH_DEG 1.72       /* bracket C (left) */
+#define E_WIDTH_DEG 1.23       /* bracket E (right) */
+#define BRACKET_DEPTH_DEG 0.83 /* depth of the U brackets */
+#define D_OFFSET_DEG 0.6       /* shift of ring B and bracket D to the right of the center */
+#define LEAD_TIME_S 1.0        /* lead time t */
+#define TARGET_VMAX_KMH 1000.0 /* the fastest target, for QMAX (keep in sync with TARGET_VMAX_KMH in the template) */
 
 static double clamp_nonneg(double v)
 {
@@ -62,7 +62,8 @@ static double circle_rad(double hfov_rad)
 {
     double lim = LEAD_MAX_DEG * DEG_TO_RAD;
     double c = (canoe_c_rad(hfov_rad) + canoe_e_rad(hfov_rad)) / 2.0;
-    if (c > lim) {
+    if (c > lim)
+    {
         c = lim;
     }
     return clamp_nonneg(c);
@@ -73,12 +74,14 @@ static double circle_rad(double hfov_rad)
  * At most 90 degrees. Depends only on the field of view and the distance. */
 static double qmax_rad(double circle, double dist_m)
 {
-    if (circle <= 0.0 || dist_m <= 0.0) {
+    if (circle <= 0.0 || dist_m <= 0.0)
+    {
         return 0.0;
     }
     double s = TARGET_VMAX_KMH / 3.6 * LEAD_TIME_S;
     double k = dist_m * sin(circle) / s;
-    if (k >= 1.0) {
+    if (k >= 1.0)
+    {
         return PI_D / 2.0;
     }
     double q = circle + asin(k);
@@ -87,7 +90,8 @@ static double qmax_rad(double circle, double dist_m)
 
 float stinger_lead_angle(float speed_kmh, float dist_m, float course_rad)
 {
-    if (speed_kmh <= 0.0f || dist_m <= 0.0f) {
+    if (speed_kmh <= 0.0f || dist_m <= 0.0f)
+    {
         return 0.0f;
     }
     double s = (double)speed_kmh / 3.6 * LEAD_TIME_S;
@@ -102,7 +106,8 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
     stinger_lead_t r = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0};
 
     if (width_px <= 0.0f || height_px <= 0.0f || click_x <= 0.0f ||
-        click_y <= 0.0f || speed_kmh <= 0.0f || dist_m <= 0.0f) {
+        click_y <= 0.0f || speed_kmh <= 0.0f || dist_m <= 0.0f)
+    {
         return r;
     }
 
@@ -114,7 +119,8 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
      * bottom of the brackets must fit the image */
     double elev = ELEVATION_MAX_DEG * DEG_TO_RAD;
     double elev_fit = vfov - (B_DIAMETER_DEG / 2.0 + BRACKET_DEPTH_DEG + ELEVATION_GAP_DEG) * DEG_TO_RAD;
-    if (elev_fit < elev) {
+    if (elev_fit < elev)
+    {
         elev = elev_fit;
     }
     elev = clamp_nonneg(elev);
@@ -142,7 +148,8 @@ stinger_lead_t stinger_lead_calc(float width_px, float height_px,
 
 float stinger_lead_qmax(float width_px, float click_x, float dist_m)
 {
-    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f) {
+    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f)
+    {
         return 0.0f;
     }
     double hfov = (double)width_px * click_x * CLICK_TO_RAD;
@@ -151,7 +158,8 @@ float stinger_lead_qmax(float width_px, float click_x, float dist_m)
 
 float stinger_lead_vmax(float width_px, float click_x, float dist_m)
 {
-    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f) {
+    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f)
+    {
         return 0.0f;
     }
     double hfov = (double)width_px * click_x * CLICK_TO_RAD;
@@ -164,7 +172,8 @@ void stinger_lead_curve(float width_px, float height_px,
                         float click_x, float click_y, float dist_m,
                         const float *speeds_kmh, stinger_lead_t *out, int n)
 {
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n; i++)
+    {
         out[i] = stinger_lead_calc(width_px, height_px, click_x, click_y,
                                    speeds_kmh[i], dist_m);
     }
@@ -179,10 +188,12 @@ static void print_angle(const char *label, double rad)
 
 int main(int argc, char **argv)
 {
-    if (argc < 7) {
+    if (argc < 7)
+    {
         fprintf(stderr,
                 "usage: %s <width_px> <height_px> <click_x> <click_y> "
-                "<speed_kmh> <dist_m> [table_speed_kmh ...]\n", argv[0]);
+                "<speed_kmh> <dist_m> [table_speed_kmh ...]\n",
+                argv[0]);
         return 1;
     }
 
@@ -215,28 +226,33 @@ int main(int argc, char **argv)
            TARGET_VMAX_KMH, (double)stinger_lead_qmax(w, cx, dist) / DEG_TO_RAD);
 
     /* Table: the given speeds, or 1000, 800, 600, 400 km/h */
-    float default_speeds[] = {1000.0f, 800.0f, 600.0f, 400.0f};
+    float default_speeds[] = {1000.0f, 800.0f, 600.0f, 400.0f, 200.0f};
     float *speeds = default_speeds;
-    int n = 4;
+    int n = 5;
     float *user = NULL;
-    if (argc > 7) {
+    if (argc > 7)
+    {
         n = argc - 7;
-        if (n > 32) {
+        if (n > 32)
+        {
             n = 32;
         }
         user = malloc((size_t)n * sizeof(float));
-        if (user == NULL) {
+        if (user == NULL)
+        {
             fprintf(stderr, "out of memory\n");
             return 1;
         }
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n; i++)
+        {
             user[i] = (float)atof(argv[7 + i]);
         }
         speeds = user;
     }
 
     stinger_lead_t *out = malloc((size_t)n * sizeof(stinger_lead_t));
-    if (out == NULL) {
+    if (out == NULL)
+    {
         free(user);
         fprintf(stderr, "out of memory\n");
         return 1;
@@ -244,9 +260,38 @@ int main(int argc, char **argv)
     stinger_lead_curve(w, h, cx, cy, dist, speeds, out, n);
 
     printf("speed km/h | lead deg  | reachable\n");
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n; i++)
+    {
         printf("%10.0f | %9.4f | %s\n", (double)speeds[i],
                (double)(out[i].lead / DEG_TO_RAD), out[i].reachable ? "yes" : "no");
+    }
+
+    /* Maximum speeds for the list of distances: the fastest target whose lead on
+     * the crossing course still fits into the circle */
+    static const float dists[] = {500.0f, 1000.0f, 1500.0f, 2000.0f, 2500.0f, 3000.0f};
+    printf("\ndistance m | vmax km/h | qmax deg\n");
+    for (int i = 0; i < (int)(sizeof(dists) / sizeof(dists[0])); i++)
+    {
+        printf("%10.0f | %9.1f | %8.3f\n", (double)dists[i],
+               (double)stinger_lead_vmax(w, cx, dists[i]),
+               (double)(stinger_lead_qmax(w, cx, dists[i]) / DEG_TO_RAD));
+    }
+
+    /* Reachability: can the lead on the crossing course be put inside the circle */
+    static const float rspeeds[] = {200.0f, 400.0f, 600.0f, 800.0f, 1000.0f};
+    printf("\ndistance m | vmax km/h | qmax deg |");
+    for (int j = 0; j < 5; j++)
+        printf(" %4.0f km/h |", (double)rspeeds[j]);
+    printf("\n");
+    for (int i = 0; i < (int)(sizeof(dists) / sizeof(dists[0])); i++)
+    {
+        printf("%10.0f | %9.1f | %8.3f |", (double)dists[i],
+               (double)stinger_lead_vmax(w, cx, dists[i]),
+               (double)(stinger_lead_qmax(w, cx, dists[i]) / DEG_TO_RAD));
+        for (int j = 0; j < 5; j++)
+            printf(" %7s   |",
+                   stinger_lead_calc(w, h, cx, cy, rspeeds[j], dists[i]).reachable ? "yes" : "no");
+        printf("\n");
     }
 
     free(out);

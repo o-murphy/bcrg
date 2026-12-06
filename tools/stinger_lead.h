@@ -89,6 +89,10 @@ float stinger_lead_qmax(float width_px, float click_x, float dist_m);
  */
 float stinger_lead_vmax(float width_px, float click_x, float dist_m);
 
+/* Maximum speed (km/h) for a course angle q (rad): the lead of such a target
+ * still fits into the circle. INFINITY if q does not exceed the circle. */
+float stinger_lead_vmax_course(float width_px, float click_x, float dist_m, float course_rad);
+
 /*
  * Curve of the reticle angles over the speeds: for each of the n speeds
  * (km/h) fills out[i] the same way as stinger_lead_calc() does. Only lead and

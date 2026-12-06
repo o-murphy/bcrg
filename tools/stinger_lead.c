@@ -156,6 +156,23 @@ float stinger_lead_qmax(float width_px, float click_x, float dist_m)
     return (float)qmax_rad(circle_rad(hfov), (double)dist_m);
 }
 
+float stinger_lead_vmax_course(float width_px, float click_x, float dist_m, float course_rad)
+{
+    if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f)
+    {
+        return 0.0f;
+    }
+    double hfov = (double)width_px * click_x * CLICK_TO_RAD;
+    double circle = circle_rad(hfov);
+    /* Course not above the circle: the lead always fits, any speed is reachable */
+    if ((double)course_rad <= circle)
+    {
+        return INFINITY;
+    }
+    /* sin(q - circle) = D sin(circle) / (V t) */
+    return (float)((double)dist_m * sin(circle) / sin((double)course_rad - circle) / LEAD_TIME_S * 3.6);
+}
+
 float stinger_lead_vmax(float width_px, float click_x, float dist_m)
 {
     if (width_px <= 0.0f || click_x <= 0.0f || dist_m <= 0.0f)
@@ -291,6 +308,25 @@ int main(int argc, char **argv)
         for (int j = 0; j < 5; j++)
             printf(" %7s   |",
                    stinger_lead_calc(w, h, cx, cy, rspeeds[j], dists[i]).reachable ? "yes" : "no");
+        printf("\n");
+    }
+
+    /* Maximum speed for a course angle: the boundary of the reachable area */
+    printf("\ncourse deg |");
+    for (int i = 0; i < (int)(sizeof(dists) / sizeof(dists[0])); i++)
+        printf(" %5.0f m |", (double)dists[i]);
+    printf("   (vmax km/h)\n");
+    for (int q = 10; q <= 90; q += 10)
+    {
+        printf("%10d |", q);
+        for (int i = 0; i < (int)(sizeof(dists) / sizeof(dists[0])); i++)
+        {
+            float v = stinger_lead_vmax_course(w, cx, dists[i], (float)(q * DEG_TO_RAD));
+            if (isinf(v))
+                printf(" %7s |", "any");
+            else
+                printf(" %7.1f |", (double)v);
+        }
         printf("\n");
     }
 

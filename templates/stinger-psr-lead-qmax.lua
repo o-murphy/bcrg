@@ -177,7 +177,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     if zoom > 1 then
         fb:c_text6("OUT OF RANGE", 0, -10, BLACK)
-        fb:c_text6("PLEASE SWITCH TO X1", 0, 10, BLACK)
+        fb:c_text6("SWITCH TO X1", 0, 10, BLACK)
         return fb:to_bmp_1bit()
     end
 
@@ -261,7 +261,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Info: FOV and target parameters
     if INFO_TEXT then
-        fb:text6(string.format("FOV %.2fx%.2f", fov_x, fov_y), 20, 20, BLACK)
+        fb:text6(string.format("FOV %.2fx%.2f", fov_x, fov_y), 20, 60, BLACK)
         -- Max speed on the crossing course for this distance: the circle radius
         -- is R, V = 3.6 * D * tan(R) / t
         local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S

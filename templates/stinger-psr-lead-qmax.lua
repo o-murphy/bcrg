@@ -504,7 +504,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Horizontal ticks under the bracket labels: one every 1 degree, long ones every 5
     if BRACKET_LABELS then
-        local ry = math.min(c_bot + 18, height // 2 - 2)
+        local ry = math.min(c_bot, height // 2 - 2)
         local half = _xd(layout_deg / 2)
         for a = -math.floor(layout_deg / 2), math.floor(layout_deg / 2) do
             local x = _xd(a)

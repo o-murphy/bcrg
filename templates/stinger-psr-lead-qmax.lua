@@ -39,6 +39,7 @@ local ANGLE_LABELS = false -- QMAX over the C and E brackets
 local INFO_TEXT = true
 local SHOW_TARGET_LEAD = false -- mark L: lead of the target on the crossing course (uses SPEED_KMH)
 local SHOW_SPEED = false -- target speed V in the info text in the corner
+local SHOW_VQ = false
 
 -- Click values are in cm@100m, 1 degree = 174.533 cm@100m
 local CM100_PER_DEG = 174.533
@@ -267,7 +268,9 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         if SHOW_VQ then
             fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK)
         end
-        fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK)
+        if SHOW_VQ then
+            fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK)
+        end
         if SHOW_VQ then
             fb:text6(string.format("V Q90 %d KM/H", nearest(vmax_info)), 20, 50, BLACK)
         end
@@ -284,10 +287,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             end
             row_y = row_y + 10
         end
-        if SHOW_SPEED then
-            fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, row_y, BLACK)
-        else
-            fb:text6(string.format("AT %sM", fmt(dist)), 20, row_y, BLACK)
+        if SHOW_VQ then
+            if SHOW_SPEED then
+                fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, row_y, BLACK)
+            else
+                fb:text6(string.format("AT %sM", fmt(dist)), 20, row_y, BLACK)
+            end
         end
     end
 
@@ -453,7 +458,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local gap_half = math.deg(math.asin(B_GAP_CHORD_B))
     fb:c_arc(b_cx, b_cy, b_rx, b_ry, -(180 - gap_half), 180 - gap_half, BLACK)
     if B_LABEL then
-        fb:c_text6(fmt(B_DIAMETER_DEG), b_cx + b_rx + 16, b_cy, BLACK)
+        fb:c_text6(fmt(B_DIAMETER_DEG) .. "°", b_cx + b_rx + 16, b_cy, BLACK)
     end
     local tick_h = nearest(REF_B.tick_h * k / 2)
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx - nearest(REF_B.tick_dx * k))
@@ -492,8 +497,19 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         local y2 = math.min(c_bot - 10, height // 2 - 6)
         for _, b in ipairs({{c_cx_deg, C_W_DEG}, {D_OFFSET_DEG, D_W_DEG}, {e_cx_deg, E_W_DEG}}) do
             local a, w = b[1], b[2]
-            fb:c_text6(string.format("%.2f", a), _xd(a), y, BLACK)
-            fb:c_text6(string.format("%.1f", w), _xd(a), y2, BLACK)
+            fb:c_text6(string.format("%.2f°", a), _xd(a), y, BLACK)
+            fb:c_text6(string.format("%.1f°", w), _xd(a), y2, BLACK)
+        end
+    end
+
+    -- Horizontal ticks under the bracket labels: one every 1 degree, long ones every 5
+    if BRACKET_LABELS then
+        local ry = math.min(c_bot + 18, height // 2 - 2)
+        local half = _xd(layout_deg / 2)
+        for a = -math.floor(layout_deg / 2), math.floor(layout_deg / 2) do
+            local x = _xd(a)
+            local len = a % 5 == 0 and 8 or 4
+            c_v_line(ry, ry + len, x)
         end
     end
 

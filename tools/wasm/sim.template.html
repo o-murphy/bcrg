@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stinger PSR: симуляція сітки досяжності</title>
+<style>
+  :root { color-scheme: light; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; background: #f4f4f4; color: #111; }
+  .wrap { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+  .panel { background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 12px 14px; width: 300px; }
+  .panel h1 { font-size: 16px; margin: 0 0 8px; }
+  label { display: block; margin-top: 10px; }
+  label span.v { float: right; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 8px; }
+  .row label { flex: 1; }
+  input[type=number] { width: 100%; box-sizing: border-box; }
+  .chk { margin-top: 6px; }
+  .chk label { display: inline-block; margin: 0 10px 0 0; }
+  #out { margin-top: 12px; font: 12px/1.5 ui-monospace, monospace; white-space: pre; }
+  #svgbox { background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 8px; flex: 1; min-width: 480px; }
+  svg { width: 100%; height: auto; display: block; background: #fff; }
+  .legend { margin-top: 6px; font-size: 12px; }
+  .sw { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin: 0 4px 0 10px; border: 1px solid #888; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel">
+    <h1>Stinger PSR: досяжність</h1>
+    <div class="row">
+      <label>hFOV, °<input type="number" id="hfov" value="17.45" min="2" max="40" step="0.01"></label>
+      <label>vFOV, °<input type="number" id="vfov" value="14.03" min="2" max="40" step="0.01"></label>
+    </div>
+    <label>Відстань D, м <span class="v" id="vD"></span>
+      <input type="range" id="dist" min="200" max="4000" step="50" value="2000"></label>
+    <label>Кут місця цілі ε, ° <span class="v" id="vE"></span>
+      <input type="range" id="elev" min="0" max="60" step="1" value="10"></label>
+    <label>Швидкість цілі V, км/год <span class="v" id="vV"></span>
+      <input type="range" id="speed" min="0" max="1000" step="10" value="600"></label>
+    <label>Ракурс цілі ψ, ° <span class="v" id="vP"></span>
+      <input type="range" id="psi" min="0" max="180" step="1" value="90"></label>
+    <div class="chk">
+      <label><input type="checkbox" id="cFill" checked> заливка</label>
+      <label><input type="checkbox" id="cRays" checked> промені</label>
+      <label><input type="checkbox" id="cRings" checked> кільця</label>
+      <label><input type="checkbox" id="cLine" checked> межа</label>
+      <label><input type="checkbox" id="cTarget" checked> ціль</label>
+    </div>
+    <div id="out"></div>
+  </div>
+  <div id="svgbox">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="legend">
+      <span class="sw" style="background:#9be39b"></span>досяжно
+      <span class="sw" style="background:#f1a0a0"></span>недосяжно
+      · область: радіус = швидкість (край = 1000 км/год); еліпси: проекція V·t на поточну D і кут місця ε; зелено всередині кола R (досяжно), червоно поза ним
+    </div>
+  </div>
+</div>
+
+<script>
+// stinger_lead.c compiled to wasm32 (clang, no libc); the math functions come from JS
+const WASM_B64 = "__WASM_BASE64__";
+const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+const DEG = Math.PI / 180;
+const TARGET_VMAX = 1000;       // km/h, same as TARGET_VMAX_KMH in stinger_lead.c
+const REF_W = 1000;             // the wasm API wants pixel counts and clicks: fix the width
+
+// Geometry of the reticle (degrees), same as the template and stinger_lead.c
+const G = { C_W: 1.72, D_W: 1.38, E_W: 1.23, DEPTH: 0.83, B_D: 0.5, B_GAP: 0.2,
+            VERT_SHIFT: 0.3, MAX_LAYOUT: 20, TICK_DX: 0.62, TICK_H: 0.34 };
+
+let sl;
+WebAssembly.instantiate(bytes, { env: {
+  sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, atan: Math.atan, atan2: Math.atan2
+} }).then(({ instance }) => { sl = instance.exports; init(); });
+
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+
+function wasmCalc(hfov, vfov, dist, speed) {
+  // clicks that give exactly these FOVs for REF_W x REF_H pixels: FOV = px * click * 1e-4 rad
+  const REF_H = REF_W;
+  const cx = hfov * DEG / (REF_W * 1e-4);
+  const cy = vfov * DEG / (REF_H * 1e-4);
+  const ptr = 1024; // scratch area in the wasm memory (the module uses no static data)
+  sl.sl_calc(REF_W, REF_H, cx, cy, speed, dist, ptr);
+  const o = new Float32Array(sl.memory.buffer, ptr, 8);
+  return { cx, cy,
+    elevation: o[0] / DEG, circle: o[1] / DEG, canoeC: o[2] / DEG, canoeE: o[3] / DEG,
+    dOffset: o[4] / DEG, lead: o[5] / DEG, qmax: o[6] / DEG, reachable: o[7] === 1 };
+}
+
+// Lead angle (deg) of a target with speed (km/h) at horizontal aspect psi (deg), distance dist (m)
+function leadDeg(speed, dist, psiDeg, eps) {
+  return sl.sl_angle(speed, dist, trueCourse(psiDeg * DEG, eps)) / DEG;
+}
+
+// Max speed (km/h) for the true course q (rad): the lead of this speed fits into the circle
+function vmaxCourse(cx, dist, q) { return sl.sl_vmax_course(REF_W, cx, dist, q); }
+
+// grid angle psi (horizontal aspect) -> true angle q to the line of sight, flying horizontally
+function trueCourse(psiRad, epsRad) {
+  return Math.acos(Math.max(-1, Math.min(1, Math.cos(psiRad) * Math.cos(epsRad))));
+}
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function draw() {
+  const hfov = +$("hfov").value, vfov = +$("vfov").value;
+  const dist = +$("dist").value, eps = +$("elev").value * DEG;
+  const speed = +$("speed").value, psi = +$("psi").value;
+  $("vD").textContent = dist + " м"; $("vE").textContent = (+$("elev").value) + "°";
+  $("vV").textContent = speed + " км/год"; $("vP").textContent = psi + "°";
+
+  const r = wasmCalc(hfov, vfov, dist, speed);
+  const R = r.circle;                       // degrees: the L MAX circle = the limit of the lead
+  const svg = $("svg");
+  svg.innerHTML = "";
+  const vbH = vfov, vbW = hfov;
+  svg.setAttribute("viewBox", `${-vbW / 2} ${-vbH / 2} ${vbW} ${vbH}`);
+  svg.style.aspectRatio = `${vbW} / ${vbH}`;
+  const lw = vbW / 900;                     // line width in degrees (about 1 px)
+  const dash = `${lw * 2} ${lw * 3}`;
+
+  // Scale B: the radius is the lead alpha(V, q) in degrees, the angle from the vertical is psi.
+  // A point is reachable when its radius is inside the circle R.
+  const lead = (v, p) => leadDeg(v, dist, p, eps);
+  const P = (p, a, side) => [side * Math.sin(p * DEG) * a, -Math.cos(p * DEG) * a];
+  const RINGS = [200, 400, 600, 800, 1000];
+
+  el("rect", { x: -vbW / 2, y: -vbH / 2, width: vbW, height: vbH, fill: "#fff", stroke: "#000", "stroke-width": lw * 2 }, svg);
+
+  // AREA (scale A: radius = speed, edge = 1000 km/h). Red = unreachable, green = reachable.
+  // The boundary is Vmax(q): the largest speed whose lead fits into the circle
+  const P_A = (p, rho, side) => [side * Math.sin(p * DEG) * R * rho, -Math.cos(p * DEG) * R * rho];
+  const rhoB = p => {
+    const q = trueCourse(p * DEG, eps);
+    return q <= R * DEG ? 1 : Math.min(1, vmaxCourse(r.cx, dist, q) / TARGET_VMAX);
+  };
+  const bnd = [];
+  for (let p = 0; p <= 180; p++) bnd.push([p, rhoB(p)]);
+  if ($("cFill").checked && R > 0) {
+    el("circle", { cx: 0, cy: 0, r: R, fill: "#f1a0a0" }, svg);
+    const poly = [];
+    bnd.forEach(([p, rho]) => poly.push(P_A(p, rho, 1)));
+    for (let k = bnd.length - 1; k >= 0; k--) poly.push(P_A(bnd[k][0], bnd[k][1], -1));
+    el("polygon", { points: poly.map(a => a.join(",")).join(" "), fill: "#9be39b" }, svg);
+  }
+  if ($("cLine").checked && R > 0) {
+    for (const side of [1, -1]) {
+      let d = "", pen = false;
+      for (const [p, rho] of bnd) {
+        if (rho < 1) { const [x, y] = P_A(p, rho, side); d += (pen ? "L" : "M") + x + " " + y; pen = true; }
+        else pen = false;
+      }
+      if (d) el("path", { d, fill: "none", stroke: "#000", "stroke-width": lw * 2.4 }, svg);
+    }
+  }
+
+  // LEAD CURVES: exact screen positions of the target after t = 1 s. The target of speed V moves
+  // by s = V t along a horizontal heading th; the line of sight is tilted by eps. The screen axes
+  // are the horizontal perpendicular and the vertical perpendicular to the line of sight:
+  //   x = atan2(s sin th, D + s cos th cos eps)
+  //   y = atan2(s sin eps cos th, D + s cos th cos eps)      (svg y is down)
+  // The angular magnitude of this point equals alpha(V, q), so inside the circle R = reachable
+  // (the same rule as the area). At eps = 0 the curve is a horizontal segment.
+  const T_S = 1; // lead time t, s
+  const ringPt = (v, th) => {
+    const sm = v / 3.6 * T_S;
+    const c = Math.cos(th), sn = Math.sin(th);
+    const den = dist + sm * c * Math.cos(eps);
+    return [Math.atan2(sm * sn, den) / DEG, Math.atan2(sm * Math.sin(eps) * c, den) / DEG];
+  };
+  if ($("cRings").checked && R > 0) {
+    for (const v of RINGS) {
+      let prev = null;
+      for (let k = 0; k <= 360; k += 2) {
+        const [x, y] = ringPt(v, k * DEG);
+        if (prev) {
+          const inside = Math.hypot(x, y) <= R && Math.hypot(prev[0], prev[1]) <= R;
+          el("line", { x1: prev[0], y1: prev[1], x2: x, y2: y, stroke: inside ? "#0a7d0a" : "#b00000", "stroke-width": lw * 2 }, svg);
+        }
+        prev = [x, y];
+      }
+      const [lx, ly] = ringPt(v, 0);
+      const t = el("text", { x: lx + lw * 4, y: ly - lw * 3, "font-size": vbW / 70, fill: "#000" }, svg);
+      t.textContent = v;
+    }
+  }
+  // rays by course psi
+  if ($("cRays").checked && R > 0) {
+    for (let q = 0; q <= 180; q += 30) {
+      for (const side of (q === 0 || q === 180 ? [1] : [1, -1])) {
+        const x = side * Math.sin(q * DEG) * R, y = -Math.cos(q * DEG) * R;
+        el("line", { x1: 0, y1: 0, x2: x, y2: y, stroke: "#000", "stroke-width": lw, "stroke-dasharray": dash }, svg);
+        const t = el("text", { x: side * Math.sin(q * DEG) * (R + vbW / 45), y: -Math.cos(q * DEG) * (R + vbW / 45) + vbW / 150,
+          "font-size": vbW / 60, "text-anchor": "middle", fill: "#000" }, svg);
+        t.textContent = q;
+      }
+    }
+  }
+  // the big circle (L MAX)
+  if (R > 0) el("circle", { cx: 0, cy: 0, r: R, fill: "none", stroke: "#000", "stroke-width": lw * 2 }, svg);
+
+  // the target: a vector from the center, length = speed (edge = 1000 km/h), direction = psi
+  let tgt = "";
+  if ($("cTarget").checked && R > 0) {
+    const q = trueCourse(psi * DEG, eps);
+    const a = lead(speed, psi);
+    const vmaxQ = q <= R * DEG ? Infinity : vmaxCourse(r.cx, dist, q);
+    const ok = speed <= vmaxQ;
+    const col = ok ? "#0a7d0a" : "#b00000";
+    const [x, y] = P_A(psi, Math.min(speed / TARGET_VMAX, 1), 1);
+    const len = Math.hypot(x, y);
+    if (len > 1e-6) {
+      const ux = x / len, uy = y / len;
+      const ah = vbW / 40, hw = ah * 0.45;
+      el("line", { x1: 0, y1: 0, x2: x - ux * ah, y2: y - uy * ah, stroke: col, "stroke-width": lw * 3 }, svg);
+      el("polygon", { points: `${x},${y} ${x - ux * ah - uy * hw},${y - uy * ah + ux * hw} ${x - ux * ah + uy * hw},${y - uy * ah - ux * hw}`, fill: col, stroke: "#000", "stroke-width": lw }, svg);
+    }
+    el("circle", { cx: 0, cy: 0, r: vbW / 220, fill: col, stroke: "#000", "stroke-width": lw }, svg);
+    tgt = `\nціль: V=${speed} км/год, ψ=${psi}°\n  q у просторі ${(q / DEG).toFixed(1)}°\n  поправка ${a.toFixed(2)}° ${a <= R ? "≤" : ">"} R ${R.toFixed(2)}°\n  Vmax(q) ${isFinite(vmaxQ) ? vmaxQ.toFixed(0) : "∞"} км/год\n  → ${ok ? "ДОСЯЖНА" : "НЕДОСЯЖНА"}`;
+  }
+
+  // the reticle: brackets C, D, E, ring B, ticks (same layout as the template)
+  const layout = Math.min(hfov, G.MAX_LAYOUT);
+  const groupH = G.B_D / 2 + r.elevation + G.DEPTH;
+  const bcy = -groupH / 2 + G.B_D / 2 + G.VERT_SHIFT;
+  const top = bcy + r.elevation, bot = top + G.DEPTH;
+  const bracket = (x0, x1) => el("path", { d: `M${x0} ${top} L${x0} ${bot} L${x1} ${bot} L${x1} ${top}`,
+    fill: "none", stroke: "#000", "stroke-width": lw * 2.2 }, svg);
+  bracket(-layout / 2, -layout / 2 + G.C_W);
+  bracket(r.dOffset - G.D_W / 2, r.dOffset + G.D_W / 2);
+  bracket(layout / 2 - G.E_W, layout / 2);
+  // ring B with a gap at the bottom (chord 1/5 of the diameter)
+  const rb = G.B_D / 2, bx = r.dOffset, half = Math.asin(G.B_GAP);
+  const a0 = Math.PI / 2 + half, a1 = Math.PI / 2 - half + 2 * Math.PI;
+  el("path", { d: `M${bx + rb * Math.cos(a0)} ${bcy + rb * Math.sin(a0)} A${rb} ${rb} 0 1 1 ${bx + rb * Math.cos(a1)} ${bcy + rb * Math.sin(a1)}`,
+    fill: "none", stroke: "#000", "stroke-width": lw * 2.2 }, svg);
+  for (const s of [-1, 1])
+    el("line", { x1: bx + s * G.TICK_DX, y1: bcy - G.TICK_H / 2, x2: bx + s * G.TICK_DX, y2: bcy + G.TICK_H / 2, stroke: "#000", "stroke-width": lw * 2.2 }, svg);
+  el("line", { x1: -0.1, y1: 0, x2: 0.1, y2: 0, stroke: "#000", "stroke-width": lw * 1.5 }, svg);
+  el("line", { x1: 0, y1: -0.1, x2: 0, y2: 0.1, stroke: "#000", "stroke-width": lw * 1.5 }, svg);
+
+  // numbers
+  const vm90 = sl.sl_vmax(REF_W, r.cx, dist);
+  const qm = sl.sl_qmax(REF_W, r.cx, dist) / DEG;
+  $("out").textContent =
+    `FOV            ${hfov.toFixed(2)}° x ${vfov.toFixed(2)}°\n` +
+    `R (L MAX)      ${R.toFixed(3)}°\n` +
+    `elevation      ${r.elevation.toFixed(2)}°\n` +
+    `D offset       ${r.dOffset.toFixed(2)}°\n` +
+    `V MAX (q=90°)  ${vm90.toFixed(0)} км/год\n` +
+    `Q MAX (1000)   ${qm.toFixed(1)}°` + tgt;
+}
+
+function init() {
+  document.querySelectorAll("input").forEach(i => i.addEventListener("input", draw));
+  draw();
+}
+</script>
+</body>
+</html>

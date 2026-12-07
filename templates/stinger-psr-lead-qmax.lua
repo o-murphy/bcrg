@@ -33,7 +33,7 @@ local BLACK = 0
 local WHITE = 1
 
 local CENTER_SMALL_CROSS = true
-local QMAX_CIRCLE = true -- 1-second drift limit circle/arcs centered at screen center
+local QMAX_CIRCLE = false -- 1-second drift limit circle/arcs centered at screen center
 local BIAS_ARROWS = false
 local ANGLE_LABELS = false -- QMAX over the C and E brackets
 local INFO_TEXT = true
@@ -47,14 +47,14 @@ local CM100_PER_DEG = 174.533
 local DISTANCE_M = 2000 -- distance to the target, m
 local SPEED_KMH = 600 -- target speed, km/h (only for the mark L)
 local SHOW_SPEED_RINGS = false -- dashed rings: lead of a target on the crossing course for each speed in RING_SPEEDS_KMH (uses DISTANCE_M)
-local RING_SPEEDS_KMH = { 200, 400, 600, 800, 1000 }
+local RING_SPEEDS_KMH = {200, 400, 600, 800, 1000}
 local SHOW_COURSE_SCALES = false -- rulers under the horizontal axis: lead of each speed in RING_SPEEDS_KMH for the courses in SCALE_COURSES_DEG
-local SCALE_COURSES_DEG = { 90, 60, 30 }
-local SHOW_COURSE_SECTORS = true -- polar course grid: speed-course polar grid: rays by course q, rings by speed, the line is the reachability boundary
+local SCALE_COURSES_DEG = {90, 60, 30}
+local SHOW_COURSE_SECTORS = false -- polar course grid: speed-course polar grid: rays by course q, rings by speed, the line is the reachability boundary
 local SECTOR_STEP_DEG = 30
 local SECTOR_DOT_PX = 4 -- distance between the dots of the rings and rays, px
 local TARGET_ELEVATION_DEG = 0 -- elevation angle of the target (line of sight above the horizon), degrees
-local VMAX_COURSES_DEG = { 60, 30 } -- courses q for the extra V lines in the info text
+local VMAX_COURSES_DEG = {60, 30} -- courses q for the extra V lines in the info text
 local TARGET_VMAX_KMH = 1000 -- the fastest target, for QMAX
 local LEAD_TIME_S = 1.0 -- lead time, s
 
@@ -74,7 +74,10 @@ local MAX_LAYOUT_DEG = 20 -- the layout C..E spans the whole screen width, at mo
 -- on top, three U brackets (C, D, E) at the bottom. Pixels of the picture:
 local REF_W, REF_H = 652, 434
 local REF_SPAN = 644 -- the row C..E in the picture: left edge of C to right edge of E
-local REF_B = { tick_dx = 95.75, tick_h = 29 } -- ring B (above D) and the ticks at +-tick_dx from it
+local REF_B = {
+    tick_dx = 95.75,
+    tick_h = 29
+} -- ring B (above D) and the ticks at +-tick_dx from it
 local B_DIAMETER_DEG = 0.5 -- ring B (focusing ring), degrees, not scaled
 
 -- Sizes of the U brackets, degrees (measured on the PAS-18 picture at 20x12 degrees)
@@ -84,6 +87,24 @@ local E_W_DEG = 1.23 -- E (right)
 local BRACKET_H_DEG = 0.83 -- the same depth for all three
 local B_GAP_CHORD_B = 0.2 -- chord of the gap in ring B (at the bottom), in B diameters
 local B_LABEL = true -- diameter of the top ring B next to it
+
+-- Dots at fractions of the diameter of ring B from its center: up, down, left, right
+local B_DOTS = true
+local B_DOT_FRACTIONS = {1 / 4}
+local B_DOT_R_PX = 0 -- half size of a dot, px (0 = 1x1)
+
+-- Horizontal offset of each bracket center from the screen center, written under it
+local BRACKET_LABELS = true
+
+-- Ruler at the right edge: from the center of ring B down to the top of the brackets
+local ELEVATION_RULER = true
+local RULER_TOP_LABEL = -5 -- label at the center of B, counts up going down
+local RULER_X_PX = 8 -- from the right edge, px
+local RULER_STEP_DEG = 1 -- small ticks
+local RULER_MAJOR_DEG = 5 -- long ticks
+local RULER_LABEL_DEG = 5 -- label spacing (a multiple of RULER_STEP_DEG)
+local RULER_TICK_PX = 5 -- length of a small tick, px
+local RULER_MAJOR_TICK_PX = 10 -- length of a long tick, px
 
 -- Measurement grid, degrees
 local GRID_ENABLED = false
@@ -219,7 +240,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- brackets. Always ELEVATION_DEG; if the vertical FOV is too small, the reticle
     -- is squeezed to fit the image (the top of ring B and the bottom of the brackets
     -- touch the edges), leaving the gap
-    local elevation = math.max(0, math.min(ELEVATION_DEG, fov_y - B_DIAMETER_DEG / 2 - BRACKET_H_DEG - ELEVATION_GAP_DEG))
+    local elevation = math.max(0,
+        math.min(ELEVATION_DEG, fov_y - B_DIAMETER_DEG / 2 - BRACKET_H_DEG - ELEVATION_GAP_DEG))
     -- The group (ring B top .. brackets bottom) is centered vertically, then shifted
     local group_h = B_DIAMETER_DEG / 2 + elevation + BRACKET_H_DEG
     local b_cy_deg = -group_h / 2 + B_DIAMETER_DEG / 2 + VERT_SHIFT_DEG
@@ -238,21 +260,28 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Info: FOV and target parameters
     if INFO_TEXT then
-        fb:text6(string.format("FOV %.1fx%.1f", fov_x, fov_y), 20, 20, BLACK)
+        fb:text6(string.format("FOV %.2fx%.2f", fov_x, fov_y), 20, 20, BLACK)
         -- Max speed on the crossing course for this distance: the circle radius
         -- is R, V = 3.6 * D * tan(R) / t
         local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S
-        fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK)
+        if SHOW_VQ then
+            fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK)
+        end
         fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK)
-        fb:text6(string.format("V MAX %d KM/H", nearest(vmax_info)), 20, 50, BLACK)
+        if SHOW_VQ then
+            fb:text6(string.format("V Q90 %d KM/H", nearest(vmax_info)), 20, 50, BLACK)
+        end
         -- The same for the other courses q: sin(q - R) = D * sin(R) / (V * t)
         local row_y = 60
         for _, q in ipairs(VMAX_COURSES_DEG) do
             local v = "ANY"
             if q > circle_info then
-                v = tostring(nearest(3.6 * dist * math.sin(math.rad(circle_info)) / math.sin(math.rad(q - circle_info)) / LEAD_TIME_S))
+                v = tostring(nearest(
+                    3.6 * dist * math.sin(math.rad(circle_info)) / math.sin(math.rad(q - circle_info)) / LEAD_TIME_S))
             end
-            fb:text6(string.format("V Q%d %s", q, v), 20, row_y, BLACK)
+            if SHOW_VQ then
+                fb:text6(string.format("V Q%d %s%s", q, v, v == "ANY" and "" or " KM/H"), 20, row_y, BLACK)
+            end
             row_y = row_y + 10
         end
         if SHOW_SPEED then
@@ -340,17 +369,21 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             -- the grid angle is the horizontal aspect of a horizontally flying target:
             -- cos(q3d) = cos(q) * cos(elevation)
             local q3d = math.acos(math.cos(math.rad(q)) * math.cos(eps))
-            if q3d <= R_rad then return nil end
+            if q3d <= R_rad then
+                return nil
+            end
             return 3.6 * dist * math.sin(R_rad) / (LEAD_TIME_S * math.sin(q3d - R_rad)) / TARGET_VMAX_KMH
         end
-        for _, side in ipairs({ 1, -1 }) do
+        for _, side in ipairs({1, -1}) do
             local px, py
             for q = 0, 180, 1 do
                 local rho = boundary_rho(q)
                 if rho and rho < 1 then
                     local x = nearest(side * math.sin(math.rad(q)) * rx * rho)
                     local y = nearest(-math.cos(math.rad(q)) * ry * rho)
-                    if px then fb:c_line(px, py, x, y, BLACK) end
+                    if px then
+                        fb:c_line(px, py, x, y, BLACK)
+                    end
                     px, py = x, y
                 else
                     px = nil
@@ -375,7 +408,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         local q = 0
         while q <= 180 do
             local th = math.rad(q)
-            for _, side in ipairs({ 1, -1 }) do
+            for _, side in ipairs({1, -1}) do
                 if not ((q == 0 or q == 180) and side == -1) then
                     local sx, sy = side * math.sin(th), -math.cos(th)
                     -- dotted ray from the center to the circle
@@ -425,6 +458,44 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local tick_h = nearest(REF_B.tick_h * k / 2)
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx - nearest(REF_B.tick_dx * k))
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx + nearest(REF_B.tick_dx * k))
+
+    if B_DOTS then
+        local function dot(x, y)
+            for dy = -B_DOT_R_PX, B_DOT_R_PX do
+                c_h_line(x - B_DOT_R_PX, x + B_DOT_R_PX, y + dy)
+            end
+        end
+        for _, f in ipairs(B_DOT_FRACTIONS) do
+            local dx, dy = _xd(f * B_DIAMETER_DEG), _yd(f * B_DIAMETER_DEG)
+            dot(b_cx, b_cy - dy)
+            dot(b_cx, b_cy + dy)
+            dot(b_cx - dx, b_cy)
+            dot(b_cx + dx, b_cy)
+        end
+    end
+
+    if ELEVATION_RULER and elevation > 0 then
+        local x = width // 2 - RULER_X_PX
+        c_v_line(b_cy, c_top, x)
+        for a = 0, math.floor(elevation), RULER_STEP_DEG do
+            local y = b_cy + nearest(a / elevation * (c_top - b_cy))
+            local len = a % RULER_MAJOR_DEG == 0 and RULER_MAJOR_TICK_PX or RULER_TICK_PX
+            c_h_line(x - len, x, y)
+            if a % RULER_LABEL_DEG == 0 then
+                fb:c_text6(tostring(RULER_TOP_LABEL + a), x - RULER_MAJOR_TICK_PX - 9, y, BLACK)
+            end
+        end
+    end
+
+    if BRACKET_LABELS then
+        local y = math.min(c_bot + 10, height // 2 - 6) -- keep the text on the canvas
+        local y2 = math.min(c_bot - 10, height // 2 - 6)
+        for _, b in ipairs({{c_cx_deg, C_W_DEG}, {D_OFFSET_DEG, D_W_DEG}, {e_cx_deg, E_W_DEG}}) do
+            local a, w = b[1], b[2]
+            fb:c_text6(string.format("%.2f", a), _xd(a), y, BLACK)
+            fb:c_text6(string.format("%.1f", w), _xd(a), y2, BLACK)
+        end
+    end
 
     -- Labels: QMAX over the C and E brackets
     if ANGLE_LABELS then

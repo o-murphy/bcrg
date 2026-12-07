@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="uk">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stinger PSR: симуляція сітки досяжності</title>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+
+    body {
+      font: 14px/1.4 system-ui, sans-serif;
+      margin: 0;
+      background: #f4f4f4;
+      color: #111;
+    }
+
+    .wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding: 16px;
+      align-items: flex-start;
+      max-width: 100vw;
+      box-sizing: border-box;
+    }
+
+    .panel {
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 12px 14px;
+      width: 300px;
+      flex: 0 0 300px;
+      box-sizing: border-box;
+    }
+
+    #svgbox {
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 8px;
+      flex: 1 1 480px;
+      min-width: 0;
+      /* ключове: дозволяє flex-елементу стискатися */
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow: hidden;
+      /* обрізає, якщо щось вилазить */
+    }
+
+    svg {
+      width: 100%;
+      height: auto;
+      max-height: calc(100vh - 120px);
+      /* не вище вікна мінус панель */
+      display: block;
+      background: #fff;
+    }
+
+    .panel h1 {
+      font-size: 16px;
+      margin: 0 0 8px;
+    }
+
+    label {
+      display: block;
+      margin-top: 10px;
+    }
+
+    label span.v {
+      float: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type=range] {
+      width: 100%;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .row label {
+      flex: 1;
+    }
+
+    input[type=number] {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .chk {
+      margin-top: 6px;
+    }
+
+    .chk label {
+      display: inline-block;
+      margin: 0 10px 0 0;
+    }
+
+    #out {
+      margin-top: 12px;
+      font: 12px/1.5 ui-monospace, monospace;
+      white-space: pre;
+    }
+
+    .legend {
+      margin-top: 6px;
+      font-size: 12px;
+    }
+
+    .sw {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      vertical-align: -2px;
+      margin: 0 4px 0 10px;
+      border: 1px solid #888;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>Stinger PSR: досяжність</h1>
+      <div class="row">
+        <label>hFOV, °<input type="number" id="hfov" value="17.45" min="2" max="40" step="0.01"></label>
+        <label>vFOV, °<input type="number" id="vfov" value="14.03" min="2" max="40" step="0.01"></label>
+      </div>
+      <label>Відстань D, м <span class="v" id="vD"></span>
+        <input type="range" id="dist" min="200" max="4000" step="50" value="2000"></label>
+      <label>Кут місця цілі ε, ° <span class="v" id="vE"></span>
+        <input type="range" id="elev" min="0" max="90" step="1" value="10"></label>
+      <label>Швидкість цілі V, км/год <span class="v" id="vV"></span>
+        <input type="range" id="speed" min="0" max="1000" step="10" value="600"></label>
+      <label>Ракурс цілі ψ, ° <span class="v" id="vP"></span>
+        <input type="range" id="psi" min="0" max="180" step="1" value="90"></label>
+      <div class="chk">
+        <label><input type="checkbox" id="cFill" checked> заливка</label>
+        <label><input type="checkbox" id="cRays" checked> промені</label>
+        <label><input type="checkbox" id="cRings" checked> кільця</label>
+        <label><input type="checkbox" id="cLine" checked> межа</label>
+        <label><input type="checkbox" id="cTarget" checked> ціль</label>
+      </div>
+      <div id="out"></div>
+    </div>
+    <div id="svgbox">
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="legend">
+        <span class="sw" style="background:#9be39b"></span>досяжно
+        <span class="sw" style="background:#f1a0a0"></span>недосяжно
+        · область: радіус = швидкість (край = 1000 км/год); еліпси: проекція V·t на поточну D і кут місця ε; зелено
+        всередині кола R (досяжно), червоно поза ним
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // stinger_lead.c compiled to wasm32 (clang, no libc); the math functions come from JS
+    const WASM_B64 = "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AAAAACAFRAAAAAAAAAAAZBsgBESBxkHhlvuFv6AiBEQAAAAAAAAAACAERAAAAAAAAAAAZBugRAAAAAAAAOA/oiIEIAREh0TnShhXxj9kGyIERAAAAAAAAAAAIAREAAAAAAAAAABkGxCEgICAACACu6JEzczMzMzMDECitiEDCyADCwCwCgouZGVidWdfbG9j/////wIAAAAAAAAAZwAAAAQA7QAGnwAAAAAAAAAA/////6gAAAAvAAAAMQAAAAQA7QIAnzEAAABVAAAABADtAASfAAAAAAAAAAD/////qAAAADQAAAA2AAAABADtAgGfNgAAAFUAAAAEAO0ABZ8AAAAAAAAAAP////8DAQAA4gAAAOQAAAAEAO0CAZ/kAAAAkQEAAAQA7QAHnwAAAAAAAAAA/////wMBAABqAQAAbAEAAAQA7QIAn2wBAACRAQAABADtAAefAAAAAAAAAAD/////AwEAAIIBAACEAQAABADtAgCfhAEAADYCAAAEAO0AB58AAAAAAAAAAP////8DAQAAbgAAAHgAAAAEAO0CAJ8AAAAAAAAAAP////8DAQAAXQAAAJAAAAAKAJ4Ih0TnShhXxj+QAAAAkgAAAAQA7QIAn5IAAACqAAAABADtAAefqgAAADYCAAAEAO0ACJ8AAAAAAAAAAP////8DAQAAeAAAAHoAAAAEAO0CAJ96AAAAkQEAAAQA7QAHnwAAAAAAAAAA/////wMBAAC3AAAAwgAAAAQA7QIAnwAAAAAAAAAA/////wMBAADEAAAANgIAAAQA7QAKnwAAAAAAAAAA/////wMBAACbAQAA8QEAAAoAngjHcRzHcVxxQAAAAAAAAAAA/////wMBAACyAQAAtAEAAAQA7QIAn7QBAADxAQAABADtAAmfAAAAAAAAAAD/////AwEAAN8BAADhAQAABADtAgGf4QEAAPEBAAAEAO0ACZ8AAAAAAAAAAP////89AwAASAAAAEoAAAAEAO0CAZ9KAAAA8wAAAAQA7QAEnwAAAAAAAAAA/////z0DAADMAAAAzgAAAAQA7QIAn84AAADzAAAABADtAASfAAAAAAAAAAD/////PQMAAOYAAADzAAAABADtAASf+QAAACEBAAAEAO0ABJ8nAQAATgEAAAQA7QAEnwAAAAAAAAAA/////z0DAAAHAQAACAEAAAQA7QIBnwAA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AAAAAAAsBAAAMAQAADcEAABBBAAARAQAAF4EAABuBAAAiAQAAAAAAAAAAAAAqAAAAAEBAAADAQAAOwMAAD0DAACPBAAAkQQAAK0FAACvBQAArAYAAP7////+////AAAAAAAAAAAAwQQKLmRlYnVnX3N0cmN5AGNsaWNrX3kAaGVpZ2h0X3B4AHdpZHRoX3B4AGN4AHNsX3ZtYXgAc3Rpbmdlcl9sZWFkX3ZtYXgAc2xfcW1heABzdGluZ2VyX2xlYWRfcW1heABjbGlja194AHcAdmZvdgBoZm92AGVsZXYAb3V0AGRpc3QAaW50AGVsZXZfZml0AGRfb2Zmc2V0AGZsb2F0AHN0aW5nZXJfbGVhZF90AGNvcwByAHEAZWxldmF0aW9uAGFzaW4AdGFuAC9ob21lL211cnBoeS9wcm9qL2JjcmcvdG9vbHMvd2FzbQBsaW0AZGlzdF9tAGsAaQBzcGVlZHNfa21oAHNwZWVkX2ttaABjbGFtcF9ub25uZWcAc3Rpbmdlcl9sZWFkX2N1cnZlAHNsX3ZtYXhfY291cnNlAHN0aW5nZXJfbGVhZF92bWF4X2NvdXJzZQBzbF9hbmdsZQBzdGluZ2VyX2xlYWRfYW5nbGUAY2lyY2xlAGRvdWJsZQByZWFjaGFibGUAY2Fub2VfZQBzcGVlZABxbWF4X3JhZABoZm92X3JhZABsYXlvdXRfcmFkAGNvdXJzZV9yYWQAY2lyY2xlX3JhZABjYW5vZV9lX3JhZABjYW5vZV9jX3JhZABsZWFkAHNsX2NhbGMAc3Rpbmdlcl9sZWFkX2NhbGMAY2Fub2VfYwBzbF93YXNtLmMALi4vc3Rpbmdlcl9sZWFkLmMAY2xhbmcgdmVyc2lvbiAyMi4xLjgAYXRhbjIAAIsMCy5kZWJ1Z19saW5l0wAAAAQAOAAAAAEBAfsODQABAQEBAAAAAQAAAS4vLi4AAHNsX3dhc20uYwAAAABzdGluZ2VyX2xlYWQuaAABAAAAAAUCAgAAABoFGAoIPQUQCD0FDAZ0BRAGPQUMBnQFEAY+BQwGdAUQBj4FDAZ0BRcGPgUOBnQFDCAFAQY9AgwAAQEFQAoABQJrAAAAAxUBBTm6AgEAAQEFNwoABQJ6AAAAAxgBBTC6AgEAAQEFTAoABQKJAAAAAxsBBUXWAgEAAQEFNwoABQKaAAAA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";
+    const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+    const DEG = Math.PI / 180;
+    const TARGET_VMAX = 1000;       // км/год
+    const REF_W = 1000;
+    const T_S = 1;                  // час упередження, с
+
+    const G = {
+      C_W: 1.72, D_W: 1.38, E_W: 1.23, DEPTH: 0.83, B_D: 0.5, B_GAP: 0.2,
+      VERT_SHIFT: 0.3, MAX_LAYOUT: 20, TICK_DX: 0.62, TICK_H: 0.34
+    };
+
+    let sl;
+    WebAssembly.instantiate(bytes, {
+      env: {
+        sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, atan: Math.atan, atan2: Math.atan2
+      }
+    }).then(({ instance }) => { sl = instance.exports; init(); });
+
+    const $ = id => document.getElementById(id);
+    const NS = "http://www.w3.org/2000/svg";
+
+    function wasmCalc(hfov, vfov, dist, speed) {
+      const REF_H = REF_W;
+      const cx = hfov * DEG / (REF_W * 1e-4);
+      const cy = vfov * DEG / (REF_H * 1e-4);
+      const ptr = 1024;
+      sl.sl_calc(REF_W, REF_H, cx, cy, speed, dist, ptr);
+      const o = new Float32Array(sl.memory.buffer, ptr, 8);
+      return {
+        cx, cy,
+        elevation: o[0] / DEG, circle: o[1] / DEG, canoeC: o[2] / DEG, canoeE: o[3] / DEG,
+        dOffset: o[4] / DEG, lead: o[5] / DEG, qmax: o[6] / DEG, reachable: o[7] === 1
+      };
+    }
+
+    function el(name, attrs, parent) {
+      const e = document.createElementNS(NS, name);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(e);
+      return e;
+    }
+
+    // ---- Спільна геометрія ----
+    // Кутовий параметр alpha (рад) для швидкості v (км/год) і курсу th (рад):
+    //   s = v/3.6 * T_S
+    //   h = sqrt(sin²th + cos²th·sin²ε)
+    //   alpha = (s/D)·h
+    // Проєкція на екран:
+    //   x = (s/D)·sinth
+    //   y = (s/D)·costh·sinε
+    // (горизонтальна піввісь не залежить від ε; вертикальна ∝ sinε)
+    function makeGeom(dist, eps) {
+      const SE = Math.sin(eps);
+      const scr = (v, th) => {
+        const s = v / 3.6 * T_S;
+        const c = Math.cos(th), sn = Math.sin(th);
+        return [
+          (s / dist) * sn / DEG,
+          -(s / dist) * c * SE / DEG
+        ];
+      };
+      const alphaDeg = (v, th) => {
+        const s = v / 3.6 * T_S;
+        const c = Math.cos(th), sn = Math.sin(th);
+        const h = Math.hypot(sn, c * SE) || 1e-9;
+        return (s / dist) * h / DEG;
+      };
+      const vmaxKmh = (th, R) => {
+        const h = Math.hypot(Math.sin(th), Math.cos(th) * SE) || 1e-9;
+        return (R * DEG) * dist / (T_S * h) * 3.6;   // км/год
+      };
+      return { scr, alphaDeg, vmaxKmh, SE };
+    }
+
+    function draw() {
+      const hfov = +$("hfov").value, vfov = +$("vfov").value;
+      const dist = +$("dist").value, eps = +$("elev").value * DEG;
+      const speed = +$("speed").value, psi = +$("psi").value;
+      $("vD").textContent = dist + " м"; $("vE").textContent = (+$("elev").value) + "°";
+      $("vV").textContent = speed + " км/год"; $("vP").textContent = psi + "°";
+
+      const r = wasmCalc(hfov, vfov, dist, speed);
+      const R = r.circle;                       // градуси, межа упередження
+      const svg = $("svg");
+      svg.innerHTML = "";
+      const vbH = vfov, vbW = hfov;
+      svg.setAttribute("viewBox", `${-vbW / 2} ${-vbH / 2} ${vbW} ${vbH}`);
+      svg.style.aspectRatio = `${vbW} / ${vbH}`;
+      const lw = vbW / 900;
+      const dash = `${lw * 2} ${lw * 3}`;
+      const RINGS = [200, 400, 600, 800, 1000];
+
+      const geom = makeGeom(dist, eps);
+      const { scr, alphaDeg, vmaxKmh, SE } = geom;
+
+      el("rect", { x: -vbW / 2, y: -vbH / 2, width: vbW, height: vbH, fill: "#fff", stroke: "#000", "stroke-width": lw * 2 }, svg);
+
+      // ---- Область досяжності ----
+      // Точка межі для частки rho від TARGET_VMAX при курсі p (градуси): та сама геометрія, що й scr()
+      const P_A = (p, rho, side) => {
+        const v = rho * TARGET_VMAX;
+        const th = p * DEG;
+        const s = v / 3.6 * T_S;
+        const c = Math.cos(th), sn = Math.sin(th);
+        return [
+          side * (s / dist) * sn / DEG,
+          -(s / dist) * c * SE / DEG
+        ];
+      };
+      const rhoB = p => Math.min(1, vmaxKmh(p * DEG, R) / TARGET_VMAX);
+
+      const bnd = [];
+      for (let p = 0; p <= 180; p++) bnd.push([p, rhoB(p)]);
+
+      if ($("cFill").checked && R > 0) {
+        el("circle", { cx: 0, cy: 0, r: R, fill: "#f1a0a0" }, svg);
+        const poly = [];
+        bnd.forEach(([p, rho]) => poly.push(P_A(p, rho, 1)));
+        for (let k = bnd.length - 1; k >= 0; k--) poly.push(P_A(bnd[k][0], bnd[k][1], -1));
+        el("polygon", { points: poly.map(a => a.join(",")).join(" "), fill: "#9be39b" }, svg);
+      }
+      if ($("cLine").checked && R > 0) {
+        for (const side of [1, -1]) {
+          let d = "", pen = false;
+          for (const [p, rho] of bnd) {
+            if (rho < 1) { const [x, y] = P_A(p, rho, side); d += (pen ? "L" : "M") + x + " " + y; pen = true; }
+            else pen = false;
+          }
+          if (d) el("path", { d, fill: "none", stroke: "#000", "stroke-width": lw * 2.4 }, svg);
+        }
+      }
+
+      // ---- Кільця швидкості ----
+      const ringPt = (v, th) => scr(v, th);
+      if ($("cRings").checked && R > 0) {
+        for (const v of RINGS) {
+          let prev = null;
+          for (let k = 0; k <= 360; k += 2) {
+            const [x, y] = ringPt(v, k * DEG);
+            if (prev) {
+              const inside = Math.hypot(x, y) <= R && Math.hypot(prev[0], prev[1]) <= R;
+              el("line", { x1: prev[0], y1: prev[1], x2: x, y2: y, stroke: inside ? "#0a7d0a" : "#b00000", "stroke-width": lw * 2 }, svg);
+            }
+            prev = [x, y];
+          }
+          const [lx, ly] = ringPt(v, 0);
+          const t = el("text", { x: lx + lw * 4, y: ly - lw * 3, "font-size": vbW / 70, fill: "#000" }, svg);
+          t.textContent = v;
+        }
+      }
+
+      // ---- Промені за курсом ψ ----
+      if ($("cRays").checked && R > 0) {
+        for (let q = 0; q <= 180; q += 30) {
+          for (const side of (q === 0 || q === 180 ? [1] : [1, -1])) {
+            const x = side * Math.sin(q * DEG) * R, y = -Math.cos(q * DEG) * R;
+            el("line", { x1: 0, y1: 0, x2: x, y2: y, stroke: "#000", "stroke-width": lw, "stroke-dasharray": dash }, svg);
+            const t = el("text", {
+              x: side * Math.sin(q * DEG) * (R + vbW / 45), y: -Math.cos(q * DEG) * (R + vbW / 45) + vbW / 150,
+              "font-size": vbW / 60, "text-anchor": "middle", fill: "#000"
+            }, svg);
+            t.textContent = q;
+          }
+        }
+      }
+
+      // ---- Велике коло R ----
+      if (R > 0) el("circle", { cx: 0, cy: 0, r: R, fill: "none", stroke: "#000", "stroke-width": lw * 2 }, svg);
+
+      // ---- Ціль ----
+      let tgt = "";
+      if ($("cTarget").checked && R > 0) {
+        const th = psi * DEG;
+        const alpha = alphaDeg(speed, th);
+        const ok = alpha <= R;
+        const vmaxQ = vmaxKmh(th, R);
+        const col = ok ? "#0a7d0a" : "#b00000";
+        const [x, y] = scr(speed, th);
+        const len = Math.hypot(x, y);
+        if (len > 1e-6) {
+          const ux = x / len, uy = y / len;
+          const ah = vbW / 40, hw = ah * 0.45;
+          el("line", { x1: 0, y1: 0, x2: x - ux * ah, y2: y - uy * ah, stroke: col, "stroke-width": lw * 3 }, svg);
+          el("polygon", { points: `${x},${y} ${x - ux * ah - uy * hw},${y - uy * ah + ux * hw} ${x - ux * ah + uy * hw},${y - uy * ah - ux * hw}`, fill: col, stroke: "#000", "stroke-width": lw }, svg);
+        }
+        el("circle", { cx: 0, cy: 0, r: vbW / 220, fill: col, stroke: "#000", "stroke-width": lw }, svg);
+        tgt = `\nціль: V=${speed} км/год, ψ=${psi}°\n  кут. параметр ${alpha.toFixed(2)}° ${ok ? "≤" : ">"} R ${R.toFixed(2)}°\n  Vmax(ψ) ${vmaxQ.toFixed(0)} км/год\n  → ${ok ? "ДОСЯЖНА" : "НЕДОСЯЖНА"}`;
+      }
+
+      // ---- Приціл ----
+      const layout = Math.min(hfov, G.MAX_LAYOUT);
+      const groupH = G.B_D / 2 + r.elevation + G.DEPTH;
+      const bcy = -groupH / 2 + G.B_D / 2 + G.VERT_SHIFT;
+      const top = bcy + r.elevation, bot = top + G.DEPTH;
+      const bracket = (x0, x1) => el("path", {
+        d: `M${x0} ${top} L${x0} ${bot} L${x1} ${bot} L${x1} ${top}`,
+        fill: "none", stroke: "#000", "stroke-width": lw * 2.2
+      }, svg);
+      bracket(-layout / 2, -layout / 2 + G.C_W);
+      bracket(r.dOffset - G.D_W / 2, r.dOffset + G.D_W / 2);
+      bracket(layout / 2 - G.E_W, layout / 2);
+      const rb = G.B_D / 2, bx = r.dOffset, half = Math.asin(G.B_GAP);
+      const a0 = Math.PI / 2 + half, a1 = Math.PI / 2 - half + 2 * Math.PI;
+      el("path", {
+        d: `M${bx + rb * Math.cos(a0)} ${bcy + rb * Math.sin(a0)} A${rb} ${rb} 0 1 1 ${bx + rb * Math.cos(a1)} ${bcy + rb * Math.sin(a1)}`,
+        fill: "none", stroke: "#000", "stroke-width": lw * 2.2
+      }, svg);
+      for (const s of [-1, 1])
+        el("line", { x1: bx + s * G.TICK_DX, y1: bcy - G.TICK_H / 2, x2: bx + s * G.TICK_DX, y2: bcy + G.TICK_H / 2, stroke: "#000", "stroke-width": lw * 2.2 }, svg);
+      el("line", { x1: -0.1, y1: 0, x2: 0.1, y2: 0, stroke: "#000", "stroke-width": lw * 1.5 }, svg);
+      el("line", { x1: 0, y1: -0.1, x2: 0, y2: 0.1, stroke: "#000", "stroke-width": lw * 1.5 }, svg);
+
+      // ---- Числа ----
+      const vm90 = vmaxKmh(90 * DEG, R);
+      const qm = Math.asin(Math.min(1, (R * DEG) * dist / (TARGET_VMAX / 3.6 * T_S))) / DEG;
+      $("out").textContent =
+        `FOV            ${hfov.toFixed(2)}° x ${vfov.toFixed(2)}°\n` +
+        `R (L MAX)      ${R.toFixed(3)}°\n` +
+        `elevation      ${r.elevation.toFixed(2)}°\n` +
+        `D offset       ${r.dOffset.toFixed(2)}°\n` +
+        `V MAX (ψ=90°)  ${vm90.toFixed(0)} км/год\n` +
+        `Q MAX (1000)   ${qm.toFixed(1)}°` + tgt;
+    }
+
+    function init() {
+      document.querySelectorAll("input").forEach(i => i.addEventListener("input", draw));
+      draw();
+    }
+  </script>
+</body>
+
+</html>

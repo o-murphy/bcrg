@@ -92,11 +92,13 @@ function ReticleDraw:c_fill_circle(x, y, r, color)
     self:fill_ellipse_by_center(self.cx + x, self.cy + y, r, r, color)
 end
 
-function ReticleDraw:c_text6(s, x, y, color)
+-- gap: empty columns between characters (optional, default 3), centered on x
+function ReticleDraw:c_text6(s, x, y, color, gap)
     local sh = 2
+    gap = gap or 3
     local l = utf8_length(s)
-    local hw = l * 5.8 // 2
-    self:text6(s, self.cx + x - hw, self.cy + y - sh, color)
+    local hw = (l * (6 + gap) - gap) // 2
+    self:text6(s, self.cx + x - hw, self.cy + y - sh, color, gap)
 end
 
 function ReticleDraw:c_arc(x, y, rx, ry, start_angle, end_angle, color)

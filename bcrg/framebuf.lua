@@ -596,8 +596,10 @@ end
 -- Ukrainian apostrophes are drawn as the ASCII one
 local APOSTROPHES = {[0x02BC] = 39, [0x2019] = 39, [0x2018] = 39}
 
-function FrameBuffer:text6(s, x0, y0, col)
+-- gap: empty columns between characters (optional, default 3)
+function FrameBuffer:text6(s, x0, y0, col, gap)
     col = col or 1
+    gap = gap or 3
     for _, cp in ipairs(utf8_codepoints(s)) do
         cp = APOSTROPHES[cp] or cp
         local cyr = font_cyr_6x6[font_cyr_lower_6x6[cp] or cp]
@@ -631,7 +633,7 @@ function FrameBuffer:text6(s, x0, y0, col)
                 end
             end
         end
-        x0 = x0 + 6
+        x0 = x0 + 6 + gap
     end
 end
 

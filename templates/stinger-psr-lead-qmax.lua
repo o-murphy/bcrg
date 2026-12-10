@@ -222,8 +222,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Zoom marks: crosshair over the canvas and ticks every ZOOM_MIL_STEP mil
     -- from the center on both axes (the scale is already divided by the zoom)
     local function draw_zoom_marks()
-        -- Scale under the FOV (all zooms): "9 MIL" and a |-| piece of the grid 9 mil wide
-        fb:text10("9 MIL", 20, 76, BLACK, TEXT_GAP)
+        -- Scale under the FOV (all zooms): "9MIL ~= 9М at 1000М" and a |-| piece of the grid 9 mil wide
+        fb:text10("9MIL ~= 9М at 1000М", 20, 76, BLACK, TEXT_GAP)
         local bar_w = _xd(9 * MIL_DEG)
         local bar_y = 92
         fb:line(20, bar_y, 20 + bar_w, bar_y, BLACK)
@@ -279,10 +279,6 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         local function caption_x(text)
             local hw = (utf8_length(text) * (5 + TEXT_GAP) - TEXT_GAP) // 2
             return -(width // 2) + width // 5 + hw
-        end
-        -- Caption above the crosshair (zoom 2 to 6)
-        if zoom >= 2 then
-            fb:c_text10("9MIL ~= 9М/1000КМ", caption_x("9MIL ~= 9М/1000КМ"), -(height // 2) + height // 5, BLACK, TEXT_GAP) -- fixed: 1/5 of the screen from the top
         end
         -- Captions near the bottom (zoom > 1 only)
         if zoom > 1 then

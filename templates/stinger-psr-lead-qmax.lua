@@ -45,6 +45,14 @@ local SHOW_VQ = false
 -- Click values are in cm@100m, 1 degree = 174.533 cm@100m
 local CM100_PER_DEG = 174.533
 
+-- Zoom > 1: ticks every ZOOM_MIL_STEP mil (milliradian) on the crosshair
+local ZOOM_MIL_STEP = 9
+local MIL_DEG = 180 / math.pi / 1000 -- one mil in degrees
+local ZOOM_TICK_PX = 5 -- half-length of a tick, px
+local ZOOM_TICKS_MAX = 3 -- ticks per side from the center
+local ZOOM_SUB_MIL = 4.5 -- small ticks between the big ones, mil
+local ZOOM_SUB_TICK_PX = 3 -- half-length of a small tick, px
+
 -- Target parameters (defaults)
 local DISTANCE_M = 2000 -- distance to the target, m
 local SPEED_KMH = 600 -- target speed, km/h (only for the mark L)
@@ -176,12 +184,6 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local fb = make_canvas(width, height, 1)
     fb:fill(WHITE)
 
-    if zoom > 1 then
-        fb:c_text6("OUT OF RANGE", 0, -10, BLACK, TEXT_GAP)
-        fb:c_text6("SWITCH TO X1", 0, 10, BLACK, TEXT_GAP)
-        return fb:to_bmp_1bit()
-    end
-
     local ax = click_x / zoom
     local ay = click_y / zoom
 
@@ -215,6 +217,83 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             return string.format("%d", v)
         end
         return string.format("%.1f", v)
+    end
+
+    -- Zoom marks: crosshair over the canvas and ticks every ZOOM_MIL_STEP mil
+    -- from the center on both axes (the scale is already divided by the zoom)
+    local function draw_zoom_marks()
+        -- Scale under the FOV (all zooms): "9 MIL" and a |-| piece of the grid 9 mil wide
+        fb:text10("9 MIL", 20, 76, BLACK, TEXT_GAP)
+        local bar_w = _xd(9 * MIL_DEG)
+        local bar_y = 92
+        fb:line(20, bar_y, 20 + bar_w, bar_y, BLACK)
+        fb:line(20, bar_y - 4, 20, bar_y + 4, BLACK)
+        fb:line(20 + bar_w, bar_y - 4, 20 + bar_w, bar_y + 4, BLACK)
+
+        local step = ZOOM_MIL_STEP * MIL_DEG
+        local zfov_x = width * ax / CM100_PER_DEG
+        local zfov_y = height * ay / CM100_PER_DEG
+        -- Field of view (all zooms)
+        fb:text10(string.format("FOV %.2fx%.2f", zfov_x, zfov_y), 20, 60, BLACK, TEXT_GAP)
+        local n_x = math.min(ZOOM_TICKS_MAX, math.floor(zfov_x / 2 / step))
+        local n_y = math.min(ZOOM_TICKS_MAX, math.floor(zfov_y / 2 / step))
+        -- Crosshair up to the last tick on each side (zoom > 1)
+        local hx = _xd(n_x * step)
+        local hy = _yd(n_y * step)
+        if zoom > 1 then -- on x1 only the ticks, the small cross stays
+            c_h_line(-hx, hx, 0)
+            c_v_line(-hy, hy, 0)
+        end
+        -- Horizontal axis: ticks, labels under them
+        for i = -n_x, n_x do
+            if i ~= 0 then
+                local x = _xd(i * step)
+                c_v_line(-ZOOM_TICK_PX, ZOOM_TICK_PX, x)
+                if zoom > 1 then -- labels on zoom > 1 only
+                    fb:c_text10(tostring(math.abs(i * ZOOM_MIL_STEP)), x, ZOOM_TICK_PX + 8, BLACK, TEXT_GAP)
+                end
+            end
+        end
+        -- Small ticks between the big ones (odd multiples of ZOOM_SUB_MIL), zoom > 1 only
+        if zoom > 1 then
+            for m = -(2 * n_x - 1), 2 * n_x - 1, 2 do
+                c_v_line(-ZOOM_SUB_TICK_PX, ZOOM_SUB_TICK_PX, _xd(m * ZOOM_SUB_MIL * MIL_DEG))
+            end
+            for m = -(2 * n_y - 1), 2 * n_y - 1, 2 do
+                c_h_line(-ZOOM_SUB_TICK_PX, ZOOM_SUB_TICK_PX, _yd(m * ZOOM_SUB_MIL * MIL_DEG))
+            end
+        end
+        -- Vertical axis: ticks, labels to the right of them
+        for j = -n_y, n_y do
+            if j ~= 0 then
+                local y = _yd(j * step)
+                c_h_line(-ZOOM_TICK_PX, ZOOM_TICK_PX, y)
+                if zoom > 1 then -- labels on zoom > 1 only
+                    local label = tostring(math.abs(j * ZOOM_MIL_STEP))
+                    local hw = (#label * (6 + TEXT_GAP) - TEXT_GAP) // 2
+                    fb:c_text10(label, ZOOM_TICK_PX + 4 + hw, y, BLACK, TEXT_GAP)
+                end
+            end
+        end
+        -- Zoom 2 to 6: the captions start at 1/5 of the screen width from the left edge
+        local function caption_x(text)
+            local hw = (utf8_length(text) * (5 + TEXT_GAP) - TEXT_GAP) // 2
+            return -(width // 2) + width // 5 + hw
+        end
+        -- Caption above the crosshair (zoom 2 to 6)
+        if zoom >= 2 then
+            fb:c_text10("9MIL ~= 9М/1000КМ", caption_x("9MIL ~= 9М/1000КМ"), -(height // 2) + height // 5, BLACK, TEXT_GAP) -- fixed: 1/5 of the screen from the top
+        end
+        -- Captions near the bottom (zoom > 1 only)
+        if zoom > 1 then
+            fb:c_text10("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ", caption_x("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ"), height // 2 - height // 5, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
+            fb:c_text10("ПЕРЕМКНІТЬСЯ НА X1", caption_x("ПЕРЕМКНІТЬСЯ НА X1"), height // 2 - height // 6, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
+        end
+    end
+
+    if zoom > 1 then
+        draw_zoom_marks()
+        return fb:to_bmp_1bit()
     end
 
     -- Field of view from the clicks, degrees
@@ -262,18 +341,17 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Info: FOV and target parameters
     if INFO_TEXT then
-        fb:text6(string.format("FOV %.2fx%.2f", fov_x, fov_y), 20, 60, BLACK, TEXT_GAP)
         -- Max speed on the crossing course for this distance: the circle radius
         -- is R, V = 3.6 * D * tan(R) / t
         local vmax_info = 3.6 * dist * math.tan(math.rad(circle_info)) / LEAD_TIME_S
         if SHOW_VQ then
-            fb:text6(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK, TEXT_GAP)
+            fb:text10(string.format("Q MAX %d", nearest(qmax)), 20, 30, BLACK, TEXT_GAP)
         end
         if SHOW_VQ then
-            fb:text6(string.format("L MAX %.2f", circle_info), 20, 40, BLACK, TEXT_GAP)
+            fb:text10(string.format("L MAX %.2f", circle_info), 20, 40, BLACK, TEXT_GAP)
         end
         if SHOW_VQ then
-            fb:text6(string.format("V Q90 %d KM/H", nearest(vmax_info)), 20, 50, BLACK, TEXT_GAP)
+            fb:text10(string.format("V Q90 %d KM/H", nearest(vmax_info)), 20, 50, BLACK, TEXT_GAP)
         end
         -- The same for the other courses q: sin(q - R) = D * sin(R) / (V * t)
         local row_y = 60
@@ -284,15 +362,15 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                     3.6 * dist * math.sin(math.rad(circle_info)) / math.sin(math.rad(q - circle_info)) / LEAD_TIME_S))
             end
             if SHOW_VQ then
-                fb:text6(string.format("V Q%d %s%s", q, v, v == "ANY" and "" or " KM/H"), 20, row_y, BLACK, TEXT_GAP)
+                fb:text10(string.format("V Q%d %s%s", q, v, v == "ANY" and "" or " KM/H"), 20, row_y, BLACK, TEXT_GAP)
             end
             row_y = row_y + 10
         end
         if SHOW_VQ then
             if SHOW_SPEED then
-                fb:text6(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, row_y, BLACK, TEXT_GAP)
+                fb:text10(string.format("D%s V%s", fmt(dist), fmt(speed)), 20, row_y, BLACK, TEXT_GAP)
             else
-                fb:text6(string.format("AT %sM", fmt(dist)), 20, row_y, BLACK, TEXT_GAP)
+                fb:text10(string.format("AT %sM", fmt(dist)), 20, row_y, BLACK, TEXT_GAP)
             end
         end
     end
@@ -333,7 +411,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                 for a0 = 0, 345, 15 do -- dashes: 8 degrees on, 7 off
                     fb:c_arc(0, 0, rx, ry, a0, a0 + 8, BLACK)
                 end
-                fb:c_text6(tostring(v), rx + 3, -8, BLACK, TEXT_GAP)
+                fb:c_text10(tostring(v), rx + 3, -8, BLACK, TEXT_GAP)
             end
         end
     end
@@ -353,8 +431,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                     c_v_line(y - 3, y + 3, -lx)
                 end
             end
-            fb:c_text6("Q" .. q, _xd(circle_info) + 12, y, BLACK, TEXT_GAP)
-            fb:c_text6("Q" .. q, -_xd(circle_info) - 12, y, BLACK, TEXT_GAP)
+            fb:c_text10("Q" .. q, _xd(circle_info) + 12, y, BLACK, TEXT_GAP)
+            fb:c_text10("Q" .. q, -_xd(circle_info) - 12, y, BLACK, TEXT_GAP)
             y = y + 14
         end
     end
@@ -408,7 +486,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                     fb:c_line(x, y, x, y, BLACK)
                 end
             end
-            fb:c_text6(tostring(v), 10, nearest(-ry * rho) - 4, BLACK, TEXT_GAP)
+            fb:c_text10(tostring(v), 10, nearest(-ry * rho) - 4, BLACK, TEXT_GAP)
         end
         -- Rays by course
         local q = 0
@@ -424,7 +502,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                         local x, y = nearest(sx * rx * f), nearest(sy * ry * f)
                         fb:c_line(x, y, x, y, BLACK)
                     end
-                    fb:c_text6(tostring(q), nearest(sx * (rx + 14)), nearest(sy * (ry + 8)), BLACK, TEXT_GAP)
+                    fb:c_text10(tostring(q), nearest(sx * (rx + 14)), nearest(sy * (ry + 8)), BLACK, TEXT_GAP)
                 end
             end
             q = q + SECTOR_STEP_DEG
@@ -459,7 +537,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local gap_half = math.deg(math.asin(B_GAP_CHORD_B))
     fb:c_arc(b_cx, b_cy, b_rx, b_ry, -(180 - gap_half), 180 - gap_half, BLACK)
     if B_LABEL then
-        fb:c_text6(fmt(B_DIAMETER_DEG) .. "°", b_cx + b_rx + 20, b_cy, BLACK, TEXT_GAP)
+        fb:c_text10(fmt(B_DIAMETER_DEG) .. "°", b_cx + b_rx + 20, b_cy, BLACK, TEXT_GAP)
     end
     local tick_h = nearest(REF_B.tick_h * k / 2)
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx - nearest(REF_B.tick_dx * k))
@@ -488,7 +566,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             local len = a % RULER_MAJOR_DEG == 0 and RULER_MAJOR_TICK_PX or RULER_TICK_PX
             c_h_line(x - len, x, y)
             if a % RULER_LABEL_DEG == 0 then
-                fb:c_text6(tostring(RULER_TOP_LABEL + a), x - RULER_MAJOR_TICK_PX - 9, y, BLACK, TEXT_GAP)
+                fb:c_text10(tostring(RULER_TOP_LABEL + a), x - RULER_MAJOR_TICK_PX - 9, y, BLACK, TEXT_GAP)
             end
         end
     end
@@ -498,8 +576,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         local y2 = math.min(c_bot - 10, height // 2 - 6)
         for _, b in ipairs({{c_cx_deg, C_W_DEG}, {D_OFFSET_DEG, D_W_DEG}, {e_cx_deg, E_W_DEG}}) do
             local a, w = b[1], b[2]
-            fb:c_text6(string.format("%.2f°", a), _xd(a), y, BLACK, TEXT_GAP)
-            fb:c_text6(string.format("%.1f°", w), _xd(a), y2, BLACK, TEXT_GAP)
+            fb:c_text10(string.format("%.2f°", a), _xd(a), y, BLACK, TEXT_GAP)
+            fb:c_text10(string.format("%.1f°", w), _xd(a), y2, BLACK, TEXT_GAP)
         end
     end
 
@@ -517,8 +595,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- Labels: QMAX over the C and E brackets
     if ANGLE_LABELS then
         local q_text = "Q" .. nearest(qmax)
-        fb:c_text6(q_text, c_cx, c_top - 8, BLACK, TEXT_GAP)
-        fb:c_text6(q_text, e_cx, e_top - 8, BLACK, TEXT_GAP)
+        fb:c_text10(q_text, c_cx, c_top - 8, BLACK, TEXT_GAP)
+        fb:c_text10(q_text, e_cx, e_top - 8, BLACK, TEXT_GAP)
     end
 
     -- Target lead for the crossing course, shown separately from the brackets
@@ -530,11 +608,11 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             local lx = _xd(target)
             c_v_line(mid - 8, mid + 8, lx)
             c_v_line(mid - 8, mid + 8, -lx)
-            fb:c_text6(tlabel, lx, mid + 12, BLACK, TEXT_GAP)
-            fb:c_text6(tlabel, -lx, mid + 12, BLACK, TEXT_GAP)
+            fb:c_text10(tlabel, lx, mid + 12, BLACK, TEXT_GAP)
+            fb:c_text10(tlabel, -lx, mid + 12, BLACK, TEXT_GAP)
         else
-            fb:c_text6(tlabel .. " OUT", e_cx, mid + 12, BLACK, TEXT_GAP)
-            fb:c_text6(tlabel .. " OUT", c_cx, mid + 12, BLACK, TEXT_GAP)
+            fb:c_text10(tlabel .. " OUT", e_cx, mid + 12, BLACK, TEXT_GAP)
+            fb:c_text10(tlabel .. " OUT", c_cx, mid + 12, BLACK, TEXT_GAP)
         end
     end
 
@@ -562,7 +640,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                 local x = _xd(a)
                 c_v_line(-tick_h, tick_h, x)
                 if i % label_every == 0 then
-                    fb:c_text6(fmt(a), x, tick_h + 6, BLACK, TEXT_GAP)
+                    fb:c_text10(fmt(a), x, tick_h + 6, BLACK, TEXT_GAP)
                 end
             end
         end
@@ -574,7 +652,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
                 local y = _yd(a)
                 c_h_line(-tick_w, tick_w, y)
                 if j % label_every == 0 then
-                    fb:c_text6(fmt(a), tick_w + 4, y, BLACK, TEXT_GAP)
+                    fb:c_text10(fmt(a), tick_w + 4, y, BLACK, TEXT_GAP)
                 end
             end
         end
@@ -595,6 +673,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
             end
         end
     end
+
+    draw_zoom_marks()
 
     return fb:to_bmp_1bit()
 end

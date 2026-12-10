@@ -101,6 +101,15 @@ function ReticleDraw:c_text6(s, x, y, color, gap)
     self:text6(s, self.cx + x - hw, self.cy + y - sh, color, gap)
 end
 
+-- 5x10 text, gap: empty columns between characters (optional, default 2), centered on x
+function ReticleDraw:c_text10(s, x, y, color, gap)
+    local sh = 4
+    gap = gap or 2
+    local l = utf8_length(s)
+    local hw = (l * (5 + gap) - gap) // 2
+    self:text10(s, self.cx + x - hw, self.cy + y - sh, color, gap)
+end
+
 function ReticleDraw:c_arc(x, y, rx, ry, start_angle, end_angle, color)
     self:arc(
         self.cx + x, 

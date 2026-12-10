@@ -637,4 +637,35 @@ function FrameBuffer:text6(s, x0, y0, col, gap)
     end
 end
 
+-- 5x10 text: gap = empty columns between characters (optional, default 2).
+-- Unknown characters are skipped but keep their space.
+function FrameBuffer:text10(s, x0, y0, col, gap)
+    col = col or 1
+    gap = gap or 2
+    for _, cp in ipairs(utf8_codepoints(s)) do
+        cp = APOSTROPHES[cp] or cp
+        if cp >= 0x61 and cp <= 0x7A then
+            cp = cp - 0x20 -- lowercase -> capital
+        end
+        local glyph = font_10x5[cp] or font_10x5_cyr[cp]
+        if glyph then
+            for j = 1, 5 do
+                if x0 + j - 1 >= self.width then
+                    break
+                end
+                local vline_data = glyph[j]
+                for bit = 0, 9 do
+                    if bit_band(vline_data, bit_lshift(1, bit)) ~= 0 then
+                        local y = y0 + bit
+                        if y >= 1 and y <= self.height then
+                            self:pixel(x0 + j - 1, y, col)
+                        end
+                    end
+                end
+            end
+        end
+        x0 = x0 + 5 + gap
+    end
+end
+
 return FrameBuffer

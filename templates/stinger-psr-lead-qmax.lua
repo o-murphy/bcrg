@@ -31,7 +31,7 @@ require("reticledraw")
 
 local BLACK = 0
 local WHITE = 1
-local TEXT_GAP = 2 -- empty columns between characters of the text, px
+local TEXT_GAP = 3 -- empty columns between characters of the text, px
 
 local CENTER_SMALL_CROSS = true
 local QMAX_CIRCLE = false -- 1-second drift limit circle/arcs centered at screen center

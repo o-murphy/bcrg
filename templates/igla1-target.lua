@@ -12,6 +12,7 @@ local CENTER_SMALL_CROSS = false
 local DISPLAY_INNER_RINGS = false -- 1.5 км and 3 км circles (off for now)
 local DISPLAY_OUTER_27MIL = true -- circle 27 mil in diameter (1.5°), outside the 9 mil one
 local DISPLAY_CENTER_DOTS = true -- 1 px dots at 1/4 of the 1.5 км diameter from the center, up/down/left/right
+local DISPLAY_DIMENSIONS = false -- dimension lines in mil with arrows: diameters of the 27 and 9 mil circles
 
 -- Text: 10 px font, TEXT_GAP empty columns between characters
 local TEXT_GAP = 3 -- px
@@ -133,6 +134,10 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- Зовнішнє обмежувальне коло (в 3 рази більше за основне)
     local big_radius = radius_1500m * 1.5 -- outer circle: diameter 9 mil
+    -- 27 mil diameter -> radius 13.5 mil, in cm@100m
+    local r27_cm = 13.5 * MIL_DEG * CM100_PER_DEG
+    -- 1 mil in cm@100m (10 cm at 100 m)
+    local CM100_PER_MIL = CM100_PER_DEG * MIL_DEG
 
     -- Переклад фізичних одиниць у пікселі з захистом від нульового розміру
     local function _px(v)
@@ -155,9 +160,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
 
     -- 1. Малюємо кола прицілу
     if DISPLAY_OUTER_27MIL then
-        -- 27 mil diameter -> radius 13.5 mil, converted to cm@100m
-        local r27 = 13.5 * MIL_DEG * CM100_PER_DEG
-        fb:c_ellipse(0, 0, _px(r27), _py(r27), BLACK)
+        fb:c_ellipse(0, 0, _px(r27_cm), _py(r27_cm), BLACK)
     end
     fb:c_ellipse(0, 0, _px(big_radius), _py(big_radius), BLACK)         -- Зовнішнє 9 міл (суцільне)
     if DISPLAY_INNER_RINGS then
@@ -290,6 +293,56 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         end
     end
 
+    -- 6. Розміри в міліах (опційно, як на кресленні): діаметри кіл і крок точок
+    if DISPLAY_DIMENSIONS then
+        local ARROW = 3 -- довжина стрілки, px
+        local EXT_GAP = 3 -- відступ виносної лінії від контуру, px
+        local EXT_OVER = 2 -- виносна лінія виходить за розмірну на стільки px
+        local TEXT_SIDE_PX = 6 -- підпис починається праворуч від вісі прицілу, px
+
+        local function fmt_mil(cm)
+            return string.format("%g", cm / CM100_PER_MIL)
+        end
+        -- Розмірна лінія з стрілками на кінцях; текст по центру в розриві лінії
+        local function dim_line(x0, x1, y, text, text_y)
+            fb:c_line(x0, y, x1, y, BLACK)
+            -- стрілки: вершина на кінці, крила назад під кутом
+            fb:c_line(x0, y, x0 + ARROW, y - 2, BLACK)
+            fb:c_line(x0, y, x0 + ARROW, y + 2, BLACK)
+            fb:c_line(x1, y, x1 - ARROW, y - 2, BLACK)
+            fb:c_line(x1, y, x1 - ARROW, y + 2, BLACK)
+            -- текст над/під лінією, зсунутий праворуч від вісі прицілу (TEXT_SIDE_PX від неї);
+            -- білий фон під ним, щоб вісь не перетинала цифри
+            local tw = #text * (5 + TEXT_GAP) - TEXT_GAP
+            local cx = TEXT_SIDE_PX + tw // 2
+            for yy = text_y - 7, text_y + 7 do
+                fb:c_line(cx - tw // 2 - 2, yy, cx + tw // 2 + 2, yy, WHITE)
+            end
+            fb:c_text10(text, cx, text_y, BLACK, TEXT_GAP)
+        end
+        -- Виносна лінія від точки контуру до розмірної лінії
+        local function ext_line(x, y_obj, y_dim)
+            local s = (y_dim < y_obj) and -1 or 1
+            fb:c_line(x, y_obj + s * EXT_GAP, x, y_dim + s * EXT_OVER, BLACK)
+        end
+
+        -- Відступ розмірної лінії від контуру, px (збільшено, щоб підписи не накладались)
+        local DIM_OFFSET = 16
+        -- Коло 27 міл: розмір над колом, підпис над лінією
+        local x27, y27 = _px(r27_cm), _py(r27_cm)
+        local top_y = -y27 - DIM_OFFSET
+        ext_line(-x27, 0, top_y)
+        ext_line(x27, 0, top_y)
+        dim_line(-x27, x27, top_y, fmt_mil(2 * r27_cm) .. " MIL", top_y - 9)
+
+        -- Коло 9 міл: розмір під колом 27 міл, підпис під лінією
+        -- (щоб не збігався з підписом 27 міл; виносні лінії перетинають коло 27 міл)
+        local x9, y9 = _px(big_radius), _py(big_radius)
+        local bot_y = y27 + DIM_OFFSET
+        ext_line(-x9, 0, bot_y)
+        ext_line(x9, 0, bot_y)
+        dim_line(-x9, x9, bot_y, fmt_mil(2 * big_radius) .. " MIL", bot_y + 9)
+    end
 
     return fb:to_bmp_1bit()
 end

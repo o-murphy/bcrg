@@ -10,6 +10,7 @@ local DISPLAY_TITLE = false -- "IGLA" and "TARGET: N M" at the top right
 local DISPLAY_RANGES_TITLE = false -- "RANGES:" heading of the legend
 local CENTER_SMALL_CROSS = false
 local DISPLAY_INNER_RINGS = false -- 1.5 км and 3 км circles (off for now)
+local DISPLAY_OUTER_27MIL = true -- circle 27 mil in diameter (1.5°), outside the 9 mil one
 local DISPLAY_CENTER_DOTS = true -- 1 px dots at 1/4 of the 1.5 км diameter from the center, up/down/left/right
 
 -- Text: 10 px font, TEXT_GAP empty columns between characters
@@ -153,7 +154,12 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     fb:fill(WHITE)
 
     -- 1. Малюємо кола прицілу
-    fb:c_ellipse(0, 0, _px(big_radius), _py(big_radius), BLACK)         -- Зовнішнє (суцільне)
+    if DISPLAY_OUTER_27MIL then
+        -- 27 mil diameter -> radius 13.5 mil, converted to cm@100m
+        local r27 = 13.5 * MIL_DEG * CM100_PER_DEG
+        fb:c_ellipse(0, 0, _px(r27), _py(r27), BLACK)
+    end
+    fb:c_ellipse(0, 0, _px(big_radius), _py(big_radius), BLACK)         -- Зовнішнє 9 міл (суцільне)
     if DISPLAY_INNER_RINGS then
         fb:c_ellipse(0, 0, _px(radius_1500m), _py(radius_1500m), BLACK) -- 1.5 км (Л)
         fb:c_ellipse(0, 0, _px(radius_3000m), _py(radius_3000m), BLACK) -- 3.0 км

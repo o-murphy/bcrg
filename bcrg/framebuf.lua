@@ -668,4 +668,24 @@ function FrameBuffer:text10(s, x0, y0, col, gap)
     end
 end
 
+-- FIGlet text as pixels: needs the figlet_bitmap callback from the Python side
+-- (bcrg.figlet). Without it (e.g. the web build) the text is drawn with text10.
+-- x0, y0: top-left corner of the text; font: FIGlet font name, default "standard".
+function FrameBuffer:figlet_text(s, x0, y0, col, font)
+    col = col or 1
+    if figlet_bitmap == nil then
+        self:text10(s, x0, y0, col)
+        return
+    end
+    local rows = figlet_bitmap(s, font)
+    for r = 1, #rows do
+        local row = rows[r]
+        for c = 1, #row do
+            if row[c] == 1 then
+                self:pixel(x0 + c - 1, y0 + r - 1, col)
+            end
+        end
+    end
+end
+
 return FrameBuffer

@@ -110,6 +110,19 @@ function ReticleDraw:c_text10(s, x, y, color, gap)
     self:text10(s, self.cx + x - hw, self.cy + y - sh, color, gap)
 end
 
+-- FIGlet text centered on (x, y), same convention as c_text10
+function ReticleDraw:c_figlet(s, x, y, color, font)
+    local w = 0
+    if figlet_bitmap ~= nil then
+        local rows = figlet_bitmap(s, font)
+        w = rows[1] and #rows[1] or 0
+    else
+        w = utf8_length(s) * 7 - 2 -- text10 fallback: 5 px glyph, 2 px gap
+    end
+    local hh = 2
+    self:figlet_text(s, self.cx + x - w // 2, self.cy + y - hh, color, font)
+end
+
 function ReticleDraw:c_arc(x, y, rx, ry, start_angle, end_angle, color)
     self:arc(
         self.cx + x, 

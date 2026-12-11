@@ -2,6 +2,8 @@ from pathlib import Path
 
 from lupa import LuaRuntime
 
+from bcrg.figlet import figlet_matrix
+
 _LIB_ROOT = Path(__file__).parent.as_posix()
 
 
@@ -10,6 +12,14 @@ class LuaReticleLoader:
         self._make_reticle = None
         self._get_buffer = None
         self._lua = LuaRuntime(unpack_returned_tuples=True)
+        # Callback for Lua: figlet_bitmap(text, font) -> table of rows of 0/1
+        lua = self._lua
+
+        def figlet_bitmap(text, font=None):
+            rows = figlet_matrix(text, font or "standard")
+            return lua.table_from([lua.table_from(row) for row in rows])
+
+        lua.globals().figlet_bitmap = figlet_bitmap
         self._load(filename)
 
     @staticmethod

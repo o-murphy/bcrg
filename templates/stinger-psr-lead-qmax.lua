@@ -539,7 +539,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx - nearest(REF_B.tick_dx * k))
     c_v_line(b_cy - tick_h, b_cy + tick_h, b_cx + nearest(REF_B.tick_dx * k))
 
-    if B_DOTS then
+    if B_DOTS and zoom > 1 then -- dots on zoom > 1 only
         local function dot(x, y)
             for dy = -B_DOT_R_PX, B_DOT_R_PX do
                 c_h_line(x - B_DOT_R_PX, x + B_DOT_R_PX, y + dy)

@@ -69,7 +69,9 @@ end
 
 -- Пунктирне коло з довжинами штрихів у пікселях (dash/gap px), щоб пунктир був видимий і на малих колах
 local function c_dashed_circle_px(fb, rx, ry, color, dash, gap)
-    if rx <= 0 or ry <= 0 then return end
+    if rx <= 0 or ry <= 0 then
+        return
+    end
     local circ = math.pi * (rx + ry)
     local n = math.max(16, math.floor(circ * 4))
     local period = dash + gap
@@ -162,7 +164,7 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     if DISPLAY_OUTER_27MIL then
         fb:c_ellipse(0, 0, _px(r27_cm), _py(r27_cm), BLACK)
     end
-    fb:c_ellipse(0, 0, _px(big_radius), _py(big_radius), BLACK)         -- Зовнішнє 9 міл (суцільне)
+    fb:c_ellipse(0, 0, _px(big_radius), _py(big_radius), BLACK) -- Зовнішнє 9 міл (суцільне)
     if DISPLAY_INNER_RINGS then
         fb:c_ellipse(0, 0, _px(radius_1500m), _py(radius_1500m), BLACK) -- 1.5 км (Л)
         fb:c_ellipse(0, 0, _px(radius_3000m), _py(radius_3000m), BLACK) -- 3.0 км
@@ -238,10 +240,11 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     local zfov_y = height * ay / CM100_PER_DEG
 
     -- FOV і 9 міл з позначкою |-|
-    fb:text10(string.format("FOV %.2fx%.2f", zfov_x, zfov_y), 20, 60, BLACK, TEXT_GAP)
-    fb:text10("9MIL ~= 9М at 1000М", 20, 76, BLACK, TEXT_GAP)
+    fb:text10("ІГЛА 1", 20, 60, BLACK, TEXT_GAP)
+    fb:text10(string.format("FOV %.2fx%.2f", zfov_x, zfov_y), 20, 80, BLACK, TEXT_GAP)
+    fb:text10("9MIL ~= 9М at 1000М", 20, 96, BLACK, TEXT_GAP)
     local bar_w = _xd(9 * MIL_DEG)
-    local bar_y = 92
+    local bar_y = 112
     fb:line(20, bar_y, 20 + bar_w, bar_y, BLACK)
     fb:line(20, bar_y - 4, 20, bar_y + 4, BLACK)
     fb:line(20 + bar_w, bar_y - 4, 20 + bar_w, bar_y + 4, BLACK)

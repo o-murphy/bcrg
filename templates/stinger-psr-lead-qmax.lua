@@ -223,9 +223,9 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
     -- from the center on both axes (the scale is already divided by the zoom)
     local function draw_zoom_marks()
         -- Scale under the FOV (all zooms): "9MIL ~= 9М at 1000М" and a |-| piece of the grid 9 mil wide
-        fb:text10("9MIL ~= 9М at 1000М", 20, 76, BLACK, TEXT_GAP)
+        fb:text10("9MIL ~= 9М at 1000М", 20, 96, BLACK, TEXT_GAP)
         local bar_w = _xd(9 * MIL_DEG)
-        local bar_y = 92
+        local bar_y = 112
         fb:line(20, bar_y, 20 + bar_w, bar_y, BLACK)
         fb:line(20, bar_y - 4, 20, bar_y + 4, BLACK)
         fb:line(20 + bar_w, bar_y - 4, 20 + bar_w, bar_y + 4, BLACK)
@@ -234,7 +234,8 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         local zfov_x = width * ax / CM100_PER_DEG
         local zfov_y = height * ay / CM100_PER_DEG
         -- Field of view (all zooms)
-        fb:text10(string.format("FOV %.2fx%.2f", zfov_x, zfov_y), 20, 60, BLACK, TEXT_GAP)
+        fb:text10("СТІНГЕР", 20, 60, BLACK, TEXT_GAP)
+        fb:text10(string.format("FOV %.2fx%.2f", zfov_x, zfov_y), 20, 80, BLACK, TEXT_GAP)
         local n_x = math.min(ZOOM_TICKS_MAX, math.floor(zfov_x / 2 / step))
         local n_y = math.min(ZOOM_TICKS_MAX, math.floor(zfov_y / 2 / step))
         -- Crosshair up to the last tick on each side (zoom > 1)
@@ -282,8 +283,10 @@ function make_reticle(width, height, click_x, click_y, zoom, adjustment)
         end
         -- Captions near the bottom (zoom > 1 only)
         if zoom > 1 then
-            fb:c_text10("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ", caption_x("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ"), height // 2 - height // 5, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
-            fb:c_text10("ПЕРЕМКНІТЬСЯ НА X1", caption_x("ПЕРЕМКНІТЬСЯ НА X1"), height // 2 - height // 6, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
+            fb:c_text10("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ", caption_x("ДЛЯ ЗАХОПЛЕННЯ ЦІЛІ"),
+                height // 2 - height // 5, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
+            fb:c_text10("ПЕРЕМКНІТЬСЯ НА X1", caption_x("ПЕРЕМКНІТЬСЯ НА X1"),
+                height // 2 - height // 6, BLACK, TEXT_GAP) -- 1/5 of the screen from the bottom
         end
     end
 
